@@ -1,16 +1,23 @@
 import bcrypt from 'bcrypt';
 import { Request, Response } from 'express';
 import { createUser, findUserByEmail } from '../db/userRepository';
+import { signAuthToken } from '../utils/jwt';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 const BCRYPT_SALT_ROUNDS = 10;
+const INVALID_CREDENTIALS_ERROR = 'Invalid email or password';
 
 interface RegisterRequestBody {
   name?: unknown;
   email?: unknown;
   password?: unknown;
   role?: unknown;
+}
+
+interface LoginRequestBody {
+  email?: unknown;
+  password?: unknown;
 }
 
 export async function register(req: Request, res: Response): Promise<void> {
@@ -66,5 +73,49 @@ export async function register(req: Request, res: Response): Promise<void> {
     }
 
     res.status(500).json({ error: 'Failed to register user' });
+  }
+}
+
+export async function login(req: Request, res: Response): Promise<void> {
+  const { email, password } = (req.body ?? {}) as LoginRequestBody;
+
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    res.status(400).json({ error: 'Email and password are required' });
+    return;
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+
+  if (!normalizedEmail || !password) {
+    res.status(400).json({ error: 'Email and password are required' });
+    return;
+  }
+
+  const user = findUserByEmail(normalizedEmail);
+  if (!user) {
+    res.status(401).json({ error: INVALID_CREDENTIALS_ERROR });
+    return;
+  }
+
+  const isPasswordValid = await bcrypt.compare(password, user.password_hash);
+  if (!isPasswordValid) {
+    res.status(401).json({ error: INVALID_CREDENTIALS_ERROR });
+    return;
+  }
+
+  try {
+    const token = signAuthToken({ userId: user.id, role: user.role });
+
+    res.status(200).json({
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+  } catch {
+    res.status(500).json({ error: 'Failed to generate authentication token' });
   }
 }
