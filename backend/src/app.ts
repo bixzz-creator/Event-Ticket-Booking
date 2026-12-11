@@ -4,10 +4,34 @@ import authRoutes from './routes/authRoutes';
 import bookingRoutes from './routes/bookingRoutes';
 import eventRoutes from './routes/eventRoutes';
 
+function createCorsMiddleware() {
+  const raw = process.env.CORS_ORIGIN?.trim();
+  if (!raw) {
+    // Local development and automated tests: permissive CORS.
+    // Production must set CORS_ORIGIN to the Netlify site origin(s).
+    return cors();
+  }
+
+  const allowedOrigins = raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
+  });
+}
+
 export function createApp() {
   const app = express();
 
-  app.use(cors());
+  app.use(createCorsMiddleware());
   app.use(express.json());
 
   app.get('/api/health', (_req: Request, res: Response) => {
