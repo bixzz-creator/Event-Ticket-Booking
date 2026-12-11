@@ -1,0 +1,351 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppRoutes } from '../App';
+
+interface MockEvent {
+  id: number;
+  eventCode: string;
+  name: string;
+  venue: string;
+  category: string;
+  eventDateTime: string;
+  ticketPrice: number;
+  availableSeats: number;
+}
+
+function createJsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function seedAuthenticatedUser() {
+  localStorage.setItem('eventhub_token', 'test-jwt-token-123');
+  localStorage.setItem(
+    'eventhub_user',
+    JSON.stringify({
+      id: 1,
+      name: 'Alice Johnson',
+      email: 'alice@example.com',
+      role: 'user',
+    })
+  );
+}
+
+const sampleEvents: MockEvent[] = [
+  {
+    id: 1,
+    eventCode: 'EVT-MUS-101',
+    name: 'Neon Skyline Concert',
+    venue: 'Grand Arena',
+    category: 'Music',
+    eventDateTime: '2027-07-15T19:30:00.000Z',
+    ticketPrice: 75,
+    availableSeats: 42,
+  },
+  {
+    id: 2,
+    eventCode: 'EVT-TECH-202',
+    name: 'Future AI Summit',
+    venue: 'Metro Convention Center',
+    category: 'Technology',
+    eventDateTime: '2027-08-20T09:00:00.000Z',
+    ticketPrice: 180,
+    availableSeats: 0,
+  },
+  {
+    id: 3,
+    eventCode: 'EVT-SPT-303',
+    name: 'Midnight Championship Match',
+    venue: 'National Stadium',
+    category: 'Sports',
+    eventDateTime: '2020-05-10T18:00:00.000Z',
+    ticketPrice: 55,
+    availableSeats: 15,
+  },
+];
+
+describe('EventHub Event Dashboard (/events)', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    localStorage.clear();
+    seedAuthenticatedUser();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function renderEventsPage() {
+    return render(
+      <MemoryRouter initialEntries={['/events']}>
+        <AppRoutes />
+      </MemoryRouter>
+    );
+  }
+
+  describe('loading, upcoming events, event details, and JWT authorization', () => {
+    it('shows a loading state while fetching upcoming events', async () => {
+      let resolveFetch!: (value: Response) => void;
+      fetchMock.mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+      );
+
+      renderEventsPage();
+
+      expect(screen.getByRole('status')).toHaveTextContent(/loading events/i);
+
+      resolveFetch(createJsonResponse({ events: sampleEvents }));
+
+      expect(await screen.findByText('Neon Skyline Concert')).toBeInTheDocument();
+    });
+
+    it('fetches upcoming events with the JWT Authorization header and displays full event details', async () => {
+      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }));
+
+      renderEventsPage();
+
+      expect(await screen.findByText('Neon Skyline Concert')).toBeInTheDocument();
+      expect(screen.getByText('EVT-MUS-101')).toBeInTheDocument();
+      expect(screen.getByText(/Grand Arena/i)).toBeInTheDocument();
+      expect(screen.getByText('Music')).toBeInTheDocument();
+      expect(screen.getByText(/\$75\.00/)).toBeInTheDocument();
+      expect(screen.getByText(/42 seats left/i)).toBeInTheDocument();
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/events',
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer test-jwt-token-123',
+          }),
+        })
+      );
+    });
+
+    it('displays an empty state when no upcoming events match', async () => {
+      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: [] }));
+
+      renderEventsPage();
+
+      expect(await screen.findByText(/no upcoming events found/i)).toBeInTheDocument();
+    });
+
+    it('displays an error alert when the events API fails', async () => {
+      fetchMock.mockResolvedValueOnce(
+        createJsonResponse({ error: 'Failed to load events from server' }, 500)
+      );
+
+      renderEventsPage();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /failed to load events from server/i
+      );
+    });
+  });
+
+  describe('search and filter controls', () => {
+    it('searches by event name and venue and includes JWT token in search request', async () => {
+      const user = userEvent.setup();
+      fetchMock
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }));
+
+      renderEventsPage();
+      await screen.findByText('Neon Skyline Concert');
+
+      await user.type(screen.getByLabelText(/event name/i), 'Neon');
+      await user.type(screen.getByLabelText(/venue/i), 'Grand Arena');
+      await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      });
+
+      const [calledUrl, calledOptions] = fetchMock.mock.calls[1];
+      expect(String(calledUrl)).toContain('/api/events/search?');
+      expect(String(calledUrl)).toContain('name=Neon');
+      expect(String(calledUrl)).toContain('venue=Grand+Arena');
+      expect(calledOptions?.headers).toEqual(
+        expect.objectContaining({
+          Authorization: 'Bearer test-jwt-token-123',
+        })
+      );
+    });
+
+    it('filters by category', async () => {
+      const user = userEvent.setup();
+      fetchMock
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[1]] }));
+
+      renderEventsPage();
+      await screen.findByText('Neon Skyline Concert');
+
+      await user.selectOptions(screen.getByLabelText(/category/i), 'Technology');
+      await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      });
+
+      const [calledUrl] = fetchMock.mock.calls[1];
+      expect(String(calledUrl)).toContain('/api/events/search?');
+      expect(String(calledUrl)).toContain('category=Technology');
+      expect(await screen.findByText('Future AI Summit')).toBeInTheDocument();
+    });
+
+    it('filters by date range (startDate and endDate)', async () => {
+      const user = userEvent.setup();
+      fetchMock
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }));
+
+      renderEventsPage();
+      await screen.findByText('Neon Skyline Concert');
+
+      await user.type(screen.getByLabelText(/start date/i), '2027-07-01');
+      await user.type(screen.getByLabelText(/end date/i), '2027-07-31');
+      await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      });
+
+      const [calledUrl] = fetchMock.mock.calls[1];
+      expect(String(calledUrl)).toContain('startDate=2027-07-01');
+      expect(String(calledUrl)).toContain('endDate=2027-07-31');
+    });
+
+    it('filters by price range (minPrice and maxPrice)', async () => {
+      const user = userEvent.setup();
+      fetchMock
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }));
+
+      renderEventsPage();
+      await screen.findByText('Neon Skyline Concert');
+
+      await user.type(screen.getByLabelText(/min price/i), '50');
+      await user.type(screen.getByLabelText(/max price/i), '100');
+      await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      });
+
+      const [calledUrl] = fetchMock.mock.calls[1];
+      expect(String(calledUrl)).toContain('minPrice=50');
+      expect(String(calledUrl)).toContain('maxPrice=100');
+    });
+
+    it('combines multiple filters together and clears all filters on reset', async () => {
+      const user = userEvent.setup();
+      fetchMock
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }))
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+
+      renderEventsPage();
+      await screen.findByText('Neon Skyline Concert');
+
+      await user.type(screen.getByLabelText(/event name/i), 'Skyline');
+      await user.type(screen.getByLabelText(/venue/i), 'Arena');
+      await user.selectOptions(screen.getByLabelText(/category/i), 'Music');
+      await user.type(screen.getByLabelText(/start date/i), '2027-07-01');
+      await user.type(screen.getByLabelText(/end date/i), '2027-08-01');
+      await user.type(screen.getByLabelText(/min price/i), '40');
+      await user.type(screen.getByLabelText(/max price/i), '90');
+      await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      });
+
+      const [searchUrl] = fetchMock.mock.calls[1];
+      expect(String(searchUrl)).toContain('name=Skyline');
+      expect(String(searchUrl)).toContain('venue=Arena');
+      expect(String(searchUrl)).toContain('category=Music');
+      expect(String(searchUrl)).toContain('startDate=2027-07-01');
+      expect(String(searchUrl)).toContain('endDate=2027-08-01');
+      expect(String(searchUrl)).toContain('minPrice=40');
+      expect(String(searchUrl)).toContain('maxPrice=90');
+
+      await user.click(screen.getByRole('button', { name: /clear filters/i }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+      });
+
+      expect(screen.getByLabelText(/event name/i)).toHaveValue('');
+      expect(screen.getByLabelText(/venue/i)).toHaveValue('');
+      expect(screen.getByLabelText(/category/i)).toHaveValue('');
+      expect(screen.getByLabelText(/min price/i)).toHaveValue(null);
+      expect(screen.getByLabelText(/max price/i)).toHaveValue(null);
+      expect(fetchMock.mock.calls[2][0]).toBe('/api/events');
+    });
+  });
+
+  describe('cinematic hero slider controls', () => {
+    it('supports next/previous slide navigation, slide indicators, and pause/resume autoplay', async () => {
+      const user = userEvent.setup();
+      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+
+      renderEventsPage();
+      await screen.findByText('Neon Skyline Concert');
+
+      const heroRegion = screen.getByRole('region', { name: /featured events slider/i });
+      const slide1Indicator = within(heroRegion).getByRole('button', { name: /go to slide 1/i });
+      const slide2Indicator = within(heroRegion).getByRole('button', { name: /go to slide 2/i });
+
+      expect(slide1Indicator).toHaveAttribute('aria-current', 'true');
+
+      await user.click(within(heroRegion).getByRole('button', { name: /next slide/i }));
+      expect(slide2Indicator).toHaveAttribute('aria-current', 'true');
+
+      await user.click(within(heroRegion).getByRole('button', { name: /previous slide/i }));
+      expect(slide1Indicator).toHaveAttribute('aria-current', 'true');
+
+      await user.click(slide2Indicator);
+      expect(slide2Indicator).toHaveAttribute('aria-current', 'true');
+
+      const pauseButton = within(heroRegion).getByRole('button', { name: /pause slides/i });
+      await user.click(pauseButton);
+      expect(
+        within(heroRegion).getByRole('button', { name: /play slides|resume slides/i })
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('booking button availability states', () => {
+    it('enables booking for upcoming available events and disables booking for sold-out and started events', async () => {
+      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+
+      renderEventsPage();
+      await screen.findByText('Neon Skyline Concert');
+
+      const availableCard = screen.getByTestId('event-card-1');
+      const soldOutCard = screen.getByTestId('event-card-2');
+      const startedCard = screen.getByTestId('event-card-3');
+
+      expect(within(availableCard).getByRole('button', { name: /book tickets/i })).toBeEnabled();
+
+      expect(within(soldOutCard).getByText(/sold out/i)).toBeInTheDocument();
+      expect(
+        within(soldOutCard).getByRole('button', { name: /sold out|book tickets/i })
+      ).toBeDisabled();
+
+      expect(within(startedCard).getByText(/event started/i)).toBeInTheDocument();
+      expect(
+        within(startedCard).getByRole('button', { name: /event started|book tickets/i })
+      ).toBeDisabled();
+    });
+  });
+});
