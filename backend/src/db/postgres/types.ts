@@ -1,0 +1,43 @@
+import type { Pool, PoolClient } from 'pg';
+
+export type PostgresExecutor = Pool | PoolClient;
+
+export function isPool(executor: PostgresExecutor): executor is Pool {
+  return 'totalCount' in executor;
+}
+
+/**
+ * Runs work in a single transaction. Acquires a pool client when needed and
+ * always releases it afterward.
+ */
+export async function withTransaction<T>(
+  db: PostgresExecutor,
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  if (!isPool(db)) {
+    await db.query('BEGIN');
+    try {
+      const result = await fn(db);
+      await db.query('COMMIT');
+      return result;
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    }
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    try {
+      const result = await fn(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    client.release();
+  }
+}
