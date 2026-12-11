@@ -129,6 +129,34 @@ function readQueryString(value: unknown): { ok: true; value?: string } | { ok: f
   return { ok: true, value: trimmed || undefined };
 }
 
+function parseOptionalUtcDate(
+  raw: string | undefined,
+  fieldName: string
+): { valid: true; value?: string } | { valid: false; error: string } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    return { valid: false, error: `Invalid ${fieldName} parameter` };
+  }
+  return { valid: true, value: parsed.toISOString() };
+}
+
+function parseOptionalNonNegativeNumber(
+  raw: string | undefined,
+  fieldName: string
+): { valid: true; value?: number } | { valid: false; error: string } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { valid: false, error: `${fieldName} must be a non-negative number` };
+  }
+  return { valid: true, value: parsed };
+}
+
 function validateSearchFilters(query: Request['query']): SearchFilterValidationResult {
   const nameParam = readQueryString(query.name);
   const venueParam = readQueryString(query.venue);
@@ -150,47 +178,35 @@ function validateSearchFilters(query: Request['query']): SearchFilterValidationR
     return { valid: false, error: 'Invalid query parameter format' };
   }
 
-  let startDate: string | undefined;
-  if (startDateParam.value !== undefined) {
-    const parsed = new Date(startDateParam.value);
-    if (Number.isNaN(parsed.getTime())) {
-      return { valid: false, error: 'Invalid startDate parameter' };
-    }
-    startDate = parsed.toISOString();
+  const startDate = parseOptionalUtcDate(startDateParam.value, 'startDate');
+  if (!startDate.valid) {
+    return startDate;
   }
 
-  let endDate: string | undefined;
-  if (endDateParam.value !== undefined) {
-    const parsed = new Date(endDateParam.value);
-    if (Number.isNaN(parsed.getTime())) {
-      return { valid: false, error: 'Invalid endDate parameter' };
-    }
-    endDate = parsed.toISOString();
+  const endDate = parseOptionalUtcDate(endDateParam.value, 'endDate');
+  if (!endDate.valid) {
+    return endDate;
   }
 
-  if (startDate && endDate && startDate > endDate) {
+  if (startDate.value && endDate.value && startDate.value > endDate.value) {
     return { valid: false, error: 'startDate cannot be after endDate' };
   }
 
-  let minPrice: number | undefined;
-  if (minPriceParam.value !== undefined) {
-    const parsed = Number(minPriceParam.value);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      return { valid: false, error: 'minPrice must be a non-negative number' };
-    }
-    minPrice = parsed;
+  const minPrice = parseOptionalNonNegativeNumber(minPriceParam.value, 'minPrice');
+  if (!minPrice.valid) {
+    return minPrice;
   }
 
-  let maxPrice: number | undefined;
-  if (maxPriceParam.value !== undefined) {
-    const parsed = Number(maxPriceParam.value);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      return { valid: false, error: 'maxPrice must be a non-negative number' };
-    }
-    maxPrice = parsed;
+  const maxPrice = parseOptionalNonNegativeNumber(maxPriceParam.value, 'maxPrice');
+  if (!maxPrice.valid) {
+    return maxPrice;
   }
 
-  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+  if (
+    minPrice.value !== undefined &&
+    maxPrice.value !== undefined &&
+    minPrice.value > maxPrice.value
+  ) {
     return { valid: false, error: 'minPrice cannot be greater than maxPrice' };
   }
 
@@ -200,10 +216,10 @@ function validateSearchFilters(query: Request['query']): SearchFilterValidationR
       name: nameParam.value,
       venue: venueParam.value,
       category: categoryParam.value,
-      startDate,
-      endDate,
-      minPrice,
-      maxPrice,
+      startDate: startDate.value,
+      endDate: endDate.value,
+      minPrice: minPrice.value,
+      maxPrice: maxPrice.value,
     },
   };
 }

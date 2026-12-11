@@ -77,14 +77,7 @@ export function findEventByCode(eventCode: string): EventRecord | undefined {
 }
 
 export function listUpcomingEvents(nowUtcIso: string): EventRecord[] {
-  const db = getDatabase();
-  const rows = db
-    .prepare(
-      `SELECT ${EVENT_COLUMNS} FROM events WHERE event_date_time > ? ORDER BY event_date_time ASC`
-    )
-    .all(nowUtcIso) as EventDbRow[];
-
-  return rows.map(mapEventRow);
+  return searchUpcomingEvents(nowUtcIso, {});
 }
 
 function escapeLikePattern(value: string): string {
