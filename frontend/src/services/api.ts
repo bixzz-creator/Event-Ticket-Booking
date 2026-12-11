@@ -1,0 +1,92 @@
+import { LoginResponse, RegisterResponse } from '../types/auth';
+
+export const TOKEN_STORAGE_KEY = 'eventhub_token';
+export const USER_STORAGE_KEY = 'eventhub_user';
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  body?: unknown;
+  auth?: boolean;
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, auth = true } = options;
+
+  const headers: Record<string, string> = {};
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (auth) {
+    const token = getStoredToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    if (response.status === 401 && auth && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+
+    const message =
+      typeof data === 'object' &&
+      data !== null &&
+      'error' in data &&
+      typeof data.error === 'string'
+        ? data.error
+        : 'Request failed. Please try again.';
+
+    throw new ApiError(message, response.status);
+  }
+
+  return data as T;
+}
+
+export function loginApi(payload: { email: string; password: string }): Promise<LoginResponse> {
+  return apiRequest<LoginResponse>('/api/auth/login', {
+    method: 'POST',
+    body: payload,
+    auth: false,
+  });
+}
+
+export function registerApi(payload: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<RegisterResponse> {
+  return apiRequest<RegisterResponse>('/api/auth/register', {
+    method: 'POST',
+    body: payload,
+    auth: false,
+  });
+}
