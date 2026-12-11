@@ -3,12 +3,12 @@ import type { Pool, PoolClient } from 'pg';
 export type PostgresExecutor = Pool | PoolClient;
 
 export function isPool(executor: PostgresExecutor): executor is Pool {
-  return 'totalCount' in executor;
+  return typeof (executor as Pool).connect === 'function' && !('release' in executor);
 }
 
 /**
  * Runs work in a single transaction. Acquires a pool client when needed and
- * always releases it afterward.
+ * always releases it afterward (even when the work function throws).
  */
 export async function withTransaction<T>(
   db: PostgresExecutor,
@@ -21,7 +21,11 @@ export async function withTransaction<T>(
       await db.query('COMMIT');
       return result;
     } catch (error) {
-      await db.query('ROLLBACK');
+      try {
+        await db.query('ROLLBACK');
+      } catch {
+        // Prefer the original business/query error over a rollback failure.
+      }
       throw error;
     }
   }
@@ -34,7 +38,11 @@ export async function withTransaction<T>(
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Prefer the original business/query error over a rollback failure.
+      }
       throw error;
     }
   } finally {

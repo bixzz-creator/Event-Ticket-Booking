@@ -1,3 +1,5 @@
+import { calculateBookingTotal, toMoneyNumber } from './money';
+import { hasEventStarted } from './time';
 import type { PostgresExecutor } from './types';
 import { withTransaction } from './types';
 
@@ -38,22 +40,22 @@ interface BookingRow {
   status: BookingStatus;
 }
 
-interface BookingWithEventRow extends BookingRow {
-  event_date_time: string;
-}
-
 function mapBooking(row: BookingRow): BookingRecord {
   return {
     id: row.id,
     userId: row.user_id,
     eventId: row.event_id,
     ticketCount: row.ticket_count,
-    totalPrice: Number(row.total_price),
+    totalPrice: toMoneyNumber(row.total_price),
     bookingDate: row.booking_date,
     status: row.status,
   };
 }
 
+/**
+ * Lock order for all booking transactions: events row first, then bookings row.
+ * Keeping this order avoids deadlocks with concurrent book/cancel traffic.
+ */
 export async function createBookingAtomic(
   db: PostgresExecutor,
   input: {
@@ -77,12 +79,11 @@ export async function createBookingAtomic(
       return { ok: false, reason: 'not_found' };
     }
 
-    if (event.event_date_time <= input.nowUtcIso) {
+    if (hasEventStarted(event.event_date_time, input.nowUtcIso)) {
       return { ok: false, reason: 'past_event' };
     }
 
-    // Seat decrement is conditional on capacity and start-time so concurrent
-    // bookers cannot oversell or book after the event starts.
+    // Seat decrement stays conditional on capacity and start-time under the event lock.
     const seatUpdate = await client.query<EventLockRow>(
       `UPDATE events
        SET available_seats = available_seats - $1
@@ -94,14 +95,13 @@ export async function createBookingAtomic(
     );
 
     if (seatUpdate.rowCount === 0) {
-      // Re-check under the same lock to distinguish start-time vs capacity races.
-      if (event.event_date_time <= input.nowUtcIso) {
+      if (hasEventStarted(event.event_date_time, input.nowUtcIso)) {
         return { ok: false, reason: 'past_event' };
       }
       return { ok: false, reason: 'insufficient_seats' };
     }
 
-    const totalPrice = Number((Number(event.ticket_price) * input.ticketCount).toFixed(2));
+    const totalPrice = calculateBookingTotal(event.ticket_price, input.ticketCount);
 
     const insertResult = await client.query<BookingRow>(
       `INSERT INTO bookings (user_id, event_id, ticket_count, total_price, booking_date, status)
@@ -126,17 +126,41 @@ export async function cancelBookingAtomic(
   }
 ): Promise<CancelBookingResult> {
   return withTransaction(db, async (client) => {
-    const rowResult = await client.query<BookingWithEventRow>(
-      `SELECT b.id, b.user_id, b.event_id, b.ticket_count, b.total_price, b.booking_date, b.status,
-              e.event_date_time
-       FROM bookings b
-       JOIN events e ON e.id = b.event_id
-       WHERE b.id = $1
-       FOR UPDATE OF b`,
+    const lookup = await client.query<{ event_id: number }>(
+      `SELECT event_id
+       FROM bookings
+       WHERE id = $1`,
       [input.bookingId]
     );
 
-    const row = rowResult.rows[0];
+    const eventId = lookup.rows[0]?.event_id;
+    if (eventId === undefined) {
+      return { ok: false, reason: 'not_found' };
+    }
+
+    // 1) Lock event first (same order as createBookingAtomic).
+    const eventLock = await client.query<EventLockRow>(
+      `SELECT id, event_date_time, ticket_price, available_seats
+       FROM events
+       WHERE id = $1
+       FOR UPDATE`,
+      [eventId]
+    );
+    const event = eventLock.rows[0];
+    if (!event) {
+      return { ok: false, reason: 'not_found' };
+    }
+
+    // 2) Lock booking second.
+    const bookingLock = await client.query<BookingRow>(
+      `SELECT id, user_id, event_id, ticket_count, total_price, booking_date, status
+       FROM bookings
+       WHERE id = $1
+       FOR UPDATE`,
+      [input.bookingId]
+    );
+
+    const row = bookingLock.rows[0];
     if (!row) {
       return { ok: false, reason: 'not_found' };
     }
@@ -149,55 +173,31 @@ export async function cancelBookingAtomic(
       return { ok: false, reason: 'already_cancelled' };
     }
 
-    if (row.event_date_time <= input.nowUtcIso) {
+    if (hasEventStarted(event.event_date_time, input.nowUtcIso)) {
       return { ok: false, reason: 'event_started' };
     }
 
-    // Conditional update encodes ownership, status, and event start-time so
-    // concurrent cancellations cannot double-restore seats or cancel after start.
     const bookingUpdate = await client.query<BookingRow>(
-      `UPDATE bookings b
+      `UPDATE bookings
        SET status = 'cancelled'
-       WHERE b.id = $1
-         AND b.user_id = $2
-         AND b.status = 'confirmed'
-         AND EXISTS (
-           SELECT 1
-           FROM events e
-           WHERE e.id = b.event_id
-             AND e.event_date_time > $3
-         )
-       RETURNING b.id, b.user_id, b.event_id, b.ticket_count, b.total_price, b.booking_date, b.status`,
-      [input.bookingId, input.userId, input.nowUtcIso]
+       WHERE id = $1
+         AND user_id = $2
+         AND status = 'confirmed'
+         AND event_id = $3
+       RETURNING id, user_id, event_id, ticket_count, total_price, booking_date, status`,
+      [input.bookingId, input.userId, eventId]
     );
 
     if (bookingUpdate.rowCount === 0) {
-      const latest = await client.query<BookingWithEventRow>(
-        `SELECT b.id, b.user_id, b.event_id, b.ticket_count, b.total_price, b.booking_date, b.status,
-                e.event_date_time
-         FROM bookings b
-         JOIN events e ON e.id = b.event_id
-         WHERE b.id = $1`,
-        [input.bookingId]
-      );
-      const current = latest.rows[0];
-      if (!current) {
-        return { ok: false, reason: 'not_found' };
-      }
-      if (current.user_id !== input.userId) {
-        return { ok: false, reason: 'forbidden' };
-      }
-      if (current.event_date_time <= input.nowUtcIso) {
-        return { ok: false, reason: 'event_started' };
-      }
       return { ok: false, reason: 'already_cancelled' };
     }
 
+    // Restore seats only after the booking row successfully flipped to cancelled.
     await client.query(
       `UPDATE events
        SET available_seats = available_seats + $1
        WHERE id = $2`,
-      [row.ticket_count, row.event_id]
+      [row.ticket_count, eventId]
     );
 
     return {

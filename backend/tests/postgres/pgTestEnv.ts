@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { Pool, type PoolClient } from 'pg';
+import { createPostgresPool } from '../../src/db/postgres/client';
 
 dotenv.config();
 
@@ -118,10 +119,8 @@ let sharedPool: Pool | null = null;
 
 export function getTestPool(): Pool {
   if (!sharedPool) {
-    sharedPool = new Pool({
-      connectionString: resolveTestDatabaseUrl(),
+    sharedPool = createPostgresPool(resolveTestDatabaseUrl(), {
       max: 10,
-      ssl: { rejectUnauthorized: true },
       connectionTimeoutMillis: 20000,
     });
   }

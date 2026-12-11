@@ -1,3 +1,4 @@
+import { toMoneyNumber } from './money';
 import type { PostgresExecutor } from './types';
 
 export interface EventRecord {
@@ -40,7 +41,7 @@ function mapEvent(row: EventRow): EventRecord {
     venue: row.venue,
     category: row.category,
     eventDateTime: row.event_date_time,
-    ticketPrice: Number(row.ticket_price),
+    ticketPrice: toMoneyNumber(row.ticket_price),
     availableSeats: row.available_seats,
   };
 }

@@ -1,9 +1,62 @@
 import type { PostgresExecutor } from './types';
 
+const DESTRUCTIVE_SCHEMA_DATABASE = 'eventhub_test';
+
+export class UnsafeSchemaOperationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnsafeSchemaOperationError';
+  }
+}
+
+/**
+ * Destructive schema operations (DROP) are limited to the isolated test database.
+ * Production Neon databases such as neondb can never be reset through this helper.
+ */
+export async function assertDestructiveSchemaTarget(db: PostgresExecutor): Promise<void> {
+  const result = await db.query<{ database: string }>('SELECT current_database() AS database');
+  const database = result.rows[0]?.database;
+
+  if (!database) {
+    throw new UnsafeSchemaOperationError(
+      'Refusing destructive schema operation: could not resolve current_database().'
+    );
+  }
+
+  if (database !== DESTRUCTIVE_SCHEMA_DATABASE) {
+    throw new UnsafeSchemaOperationError(
+      `Refusing destructive schema operation on database "${database}". Only "${DESTRUCTIVE_SCHEMA_DATABASE}" is allowed.`
+    );
+  }
+
+  const productionUrls = [process.env.DATABASE_URL, process.env.DATABASE_URL_POOLED]
+    .map((value) => value?.trim())
+    .filter((value): value is string => Boolean(value));
+
+  for (const productionUrl of productionUrls) {
+    try {
+      const productionDatabase = new URL(productionUrl).pathname.replace(/^\//, '').replace(/\/$/, '');
+      if (productionDatabase && productionDatabase === database) {
+        throw new UnsafeSchemaOperationError(
+          'Refusing destructive schema operation: current database name matches a production DATABASE_URL target.'
+        );
+      }
+    } catch (error) {
+      if (error instanceof UnsafeSchemaOperationError) {
+        throw error;
+      }
+      // Ignore malformed production env URLs; the eventhub_test gate still applies.
+    }
+  }
+}
+
 /**
  * Drops EventHub tables so each integration test starts from a clean schema.
+ * Hard-fails unless connected to eventhub_test.
  */
 export async function resetPostgresSchema(db: PostgresExecutor): Promise<void> {
+  await assertDestructiveSchemaTarget(db);
+
   await db.query(`
     DROP TABLE IF EXISTS bookings CASCADE;
     DROP TABLE IF EXISTS events CASCADE;
