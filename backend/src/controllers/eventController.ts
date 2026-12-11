@@ -3,9 +3,11 @@ import {
   createEvent,
   deleteEvent,
   EventInput,
+  EventSearchFilters,
   findEventByCode,
   findEventById,
   listUpcomingEvents,
+  searchUpcomingEvents,
   updateEvent,
 } from '../db/eventRepository';
 
@@ -109,6 +111,115 @@ export function listEvents(_req: Request, res: Response): void {
     res.status(200).json({ events });
   } catch {
     res.status(500).json({ error: 'Failed to load events' });
+  }
+}
+
+type SearchFilterValidationResult =
+  | { valid: true; filters: EventSearchFilters }
+  | { valid: false; error: string };
+
+function readQueryString(value: unknown): { ok: true; value?: string } | { ok: false } {
+  if (value === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof value !== 'string') {
+    return { ok: false };
+  }
+  const trimmed = value.trim();
+  return { ok: true, value: trimmed || undefined };
+}
+
+function validateSearchFilters(query: Request['query']): SearchFilterValidationResult {
+  const nameParam = readQueryString(query.name);
+  const venueParam = readQueryString(query.venue);
+  const categoryParam = readQueryString(query.category);
+  const startDateParam = readQueryString(query.startDate);
+  const endDateParam = readQueryString(query.endDate);
+  const minPriceParam = readQueryString(query.minPrice);
+  const maxPriceParam = readQueryString(query.maxPrice);
+
+  if (
+    !nameParam.ok ||
+    !venueParam.ok ||
+    !categoryParam.ok ||
+    !startDateParam.ok ||
+    !endDateParam.ok ||
+    !minPriceParam.ok ||
+    !maxPriceParam.ok
+  ) {
+    return { valid: false, error: 'Invalid query parameter format' };
+  }
+
+  let startDate: string | undefined;
+  if (startDateParam.value !== undefined) {
+    const parsed = new Date(startDateParam.value);
+    if (Number.isNaN(parsed.getTime())) {
+      return { valid: false, error: 'Invalid startDate parameter' };
+    }
+    startDate = parsed.toISOString();
+  }
+
+  let endDate: string | undefined;
+  if (endDateParam.value !== undefined) {
+    const parsed = new Date(endDateParam.value);
+    if (Number.isNaN(parsed.getTime())) {
+      return { valid: false, error: 'Invalid endDate parameter' };
+    }
+    endDate = parsed.toISOString();
+  }
+
+  if (startDate && endDate && startDate > endDate) {
+    return { valid: false, error: 'startDate cannot be after endDate' };
+  }
+
+  let minPrice: number | undefined;
+  if (minPriceParam.value !== undefined) {
+    const parsed = Number(minPriceParam.value);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return { valid: false, error: 'minPrice must be a non-negative number' };
+    }
+    minPrice = parsed;
+  }
+
+  let maxPrice: number | undefined;
+  if (maxPriceParam.value !== undefined) {
+    const parsed = Number(maxPriceParam.value);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return { valid: false, error: 'maxPrice must be a non-negative number' };
+    }
+    maxPrice = parsed;
+  }
+
+  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+    return { valid: false, error: 'minPrice cannot be greater than maxPrice' };
+  }
+
+  return {
+    valid: true,
+    filters: {
+      name: nameParam.value,
+      venue: venueParam.value,
+      category: categoryParam.value,
+      startDate,
+      endDate,
+      minPrice,
+      maxPrice,
+    },
+  };
+}
+
+export function searchEventsHandler(req: Request, res: Response): void {
+  const validation = validateSearchFilters(req.query);
+  if (!validation.valid) {
+    res.status(400).json({ error: validation.error });
+    return;
+  }
+
+  try {
+    const events = searchUpcomingEvents(new Date().toISOString(), validation.filters);
+    res.status(200).json({ events });
+  } catch {
+    res.status(500).json({ error: 'Failed to search events' });
   }
 }
 

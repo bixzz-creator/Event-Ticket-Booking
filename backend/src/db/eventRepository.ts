@@ -21,6 +21,16 @@ export interface EventInput {
   availableSeats: number;
 }
 
+export interface EventSearchFilters {
+  name?: string;
+  venue?: string;
+  category?: string;
+  startDate?: string;
+  endDate?: string;
+  minPrice?: number;
+  maxPrice?: number;
+}
+
 interface EventDbRow {
   id: number;
   event_code: string;
@@ -73,6 +83,59 @@ export function listUpcomingEvents(nowUtcIso: string): EventRecord[] {
       `SELECT ${EVENT_COLUMNS} FROM events WHERE event_date_time > ? ORDER BY event_date_time ASC`
     )
     .all(nowUtcIso) as EventDbRow[];
+
+  return rows.map(mapEventRow);
+}
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+export function searchUpcomingEvents(
+  nowUtcIso: string,
+  filters: EventSearchFilters
+): EventRecord[] {
+  const db = getDatabase();
+  const conditions: string[] = ['event_date_time > ?'];
+  const params: Array<string | number> = [nowUtcIso];
+
+  if (filters.name) {
+    conditions.push(`LOWER(name) LIKE LOWER(?) ESCAPE '\\'`);
+    params.push(`%${escapeLikePattern(filters.name)}%`);
+  }
+
+  if (filters.venue) {
+    conditions.push(`LOWER(venue) LIKE LOWER(?) ESCAPE '\\'`);
+    params.push(`%${escapeLikePattern(filters.venue)}%`);
+  }
+
+  if (filters.category) {
+    conditions.push('LOWER(category) = LOWER(?)');
+    params.push(filters.category);
+  }
+
+  if (filters.startDate) {
+    conditions.push('event_date_time >= ?');
+    params.push(filters.startDate);
+  }
+
+  if (filters.endDate) {
+    conditions.push('event_date_time <= ?');
+    params.push(filters.endDate);
+  }
+
+  if (filters.minPrice !== undefined) {
+    conditions.push('ticket_price >= ?');
+    params.push(filters.minPrice);
+  }
+
+  if (filters.maxPrice !== undefined) {
+    conditions.push('ticket_price <= ?');
+    params.push(filters.maxPrice);
+  }
+
+  const sql = `SELECT ${EVENT_COLUMNS} FROM events WHERE ${conditions.join(' AND ')} ORDER BY event_date_time ASC`;
+  const rows = db.prepare(sql).all(...params) as EventDbRow[];
 
   return rows.map(mapEventRow);
 }
