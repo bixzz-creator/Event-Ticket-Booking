@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertCircle,
   Calendar,
@@ -16,9 +16,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminAddSeatsModal } from '../components/AdminAddSeatsModal';
 import { AdminDeleteEventModal } from '../components/AdminDeleteEventModal';
 import { AdminEventFormModal } from '../components/AdminEventFormModal';
+import { Button } from '../components/Button';
+import { DisplayHeading } from '../components/DisplayHeading';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { getErrorMessage } from '../services/api';
 import { getUpcomingEventsApi } from '../services/eventsApi';
 import { EventItem } from '../types/event';
+import { formatInr, formatTicketPrice } from '../utils/currency';
 import { formatEventDate } from '../utils/dateFormat';
 
 type ActiveModal =
@@ -30,6 +34,7 @@ type ActiveModal =
 
 export function AdminPage() {
   const prefersReducedMotion = useReducedMotion();
+  const isDesktopTable = useMediaQuery('(min-width: 1024px)', true);
   const requestIdRef = useRef(0);
 
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -79,7 +84,7 @@ export function AdminPage() {
     setSuccessNotice(
       refreshed
         ? message
-        : `${message} Live schedule could not be refreshed automatically — click Refresh to sync.`
+        : `${message} Schedule could not be refreshed automatically — click Refresh to update.`
     );
   }
 
@@ -88,150 +93,161 @@ export function AdminPage() {
   const soldOutCount = events.filter((event) => event.availableSeats === 0).length;
 
   return (
-    <main className="min-h-screen bg-[#050507] text-zinc-100">
-      <div className="mx-auto max-w-7xl space-y-8 px-4 py-12 sm:px-6 lg:px-8">
-        {/* Header */}
+    <main className="min-h-[65vh] bg-[#F7F3EC] text-[#121316]">
+      <div className="mx-auto max-w-7xl space-y-6 px-3 py-8 sm:space-y-8 sm:px-6 sm:py-12 lg:px-8">
+        {/* Neo-Brutalist Admin Header */}
         <motion.header
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: 'easeOut' }}
-          className="flex flex-col gap-5 border-b border-white/10 pb-6 sm:flex-row sm:items-end sm:justify-between"
+          transition={{ duration: 0.28, ease: 'easeOut' }}
+          className="surface-card-lg flex flex-col gap-5 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-8"
         >
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.22em] text-orange-400">
-              EventHub Control Center
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0D5C63]">
+              Event Management
             </p>
-            <h1 className="font-display mt-1 text-5xl tracking-wider text-white sm:text-6xl">
-              Admin Dashboard
-            </h1>
-            <p className="mt-2 text-sm text-zinc-400">
-              Create, edit, delete, and manage seat inventory for upcoming live events.
+            <DisplayHeading as="h1" size="page" highlight="Dashboard" className="mt-1.5">
+              Admin
+            </DisplayHeading>
+            <p className="mt-2.5 text-sm text-[#555861]">
+              Create, update, remove, and manage seat availability for upcoming events.
             </p>
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="primary"
             onClick={() => setActiveModal({ type: 'create' })}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 py-3 text-sm font-bold text-black shadow-lg shadow-orange-500/25 transition-all hover:bg-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 cursor-pointer"
+            className="w-full shrink-0 sm:w-auto"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Create Event
-          </button>
+          </Button>
         </motion.header>
 
-        {/* Success Notification */}
-        {successNotice && (
-          <div
-            role="status"
-            className="flex items-center justify-between gap-4 rounded-2xl border border-emerald-500/35 bg-emerald-950/35 px-5 py-3.5 text-sm text-emerald-200"
-          >
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-              <span>{successNotice}</span>
-            </div>
-            <button
-              type="button"
-              aria-label="Dismiss notification"
-              onClick={() => setSuccessNotice('')}
-              className="rounded-lg p-1 text-emerald-300 transition-colors hover:bg-emerald-500/15 cursor-pointer"
+        {/* Animated Success Notification */}
+        <AnimatePresence>
+          {successNotice && (
+            <motion.div
+              role="status"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2 }}
+              className="surface-card flex items-center justify-between gap-4 px-4 py-3.5 text-sm font-medium text-[#121316]"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        )}
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                <span>{successNotice}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => setSuccessNotice('')}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[5px] text-[#555861] transition-colors hover:bg-[#121316]/8 hover:text-[#121316] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Summary KPI Cards */}
         <section
           aria-label="Upcoming event metrics"
-          className="grid grid-cols-1 gap-5 sm:grid-cols-3"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-5"
         >
-          <div className="rounded-2xl border border-white/10 bg-[#0c0c11] p-5 shadow-xl shadow-black/40">
+          <div className="surface-card p-5">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#555861]">
                 Upcoming Events
               </p>
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-[5px] border-[1.5px] border-[#121316] bg-[#0D5C63]/10 text-[#0D5C63]">
                 <Calendar className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>
-            <p className="font-display mt-3 text-4xl tracking-wider text-white">
+            <p className="font-hero mt-3 text-4xl tabular-nums text-[#121316]">
               {isLoading ? '—' : totalUpcomingEvents}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#0c0c11] p-5 shadow-xl shadow-black/40">
+          <div className="surface-card p-5">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#555861]">
                 Available Seats
               </p>
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-[5px] border-[1.5px] border-[#121316] bg-[#0D5C63]/10 text-[#0D5C63]">
                 <Users className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>
-            <p className="font-display mt-3 text-4xl tracking-wider text-white">
+            <p className="font-hero mt-3 text-4xl tabular-nums text-[#121316]">
               {isLoading ? '—' : totalAvailableSeats}
             </p>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#0c0c11] p-5 shadow-xl shadow-black/40">
+          <div className="surface-card p-5">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#555861]">
                 Sold-Out Events
               </p>
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-400">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-[5px] border-[1.5px] border-[#121316] bg-[#FEF2F2] text-[#B91C1C]">
                 <Ticket className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>
-            <p className="font-display mt-3 text-4xl tracking-wider text-white">
+            <p className="font-hero mt-3 text-4xl tabular-nums text-[#121316]">
               {isLoading ? '—' : soldOutCount}
             </p>
           </div>
         </section>
 
-        {/* Upcoming Events Table Section */}
+        {/* Upcoming Events Schedule — Adaptive Cards on Mobile/Tablet (< lg), Table on Laptop/Desktop (lg+) */}
         <section
           aria-labelledby="admin-upcoming-events-heading"
-          className="overflow-hidden rounded-2xl border border-white/10 bg-[#0c0c11] shadow-2xl shadow-black/40"
+          className="surface-card overflow-hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-[1.5px] border-[#121316] bg-[#F7F3EC] px-4 py-4 sm:px-6">
             <div>
-              <h2
+              <DisplayHeading
+                as="h2"
                 id="admin-upcoming-events-heading"
-                className="font-display text-3xl tracking-wider text-white"
+                size="section"
+                highlight="Schedule"
               >
-                Upcoming Events Schedule
-              </h2>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                Displaying upcoming events returned by the live schedule API (past events are not
-                listed).
+                Upcoming Events
+              </DisplayHeading>
+              <p className="mt-1 text-xs text-[#555861]">
+                Showing upcoming events currently scheduled for booking.
               </p>
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={isLoading}
               onClick={() => void fetchEvents()}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-orange-500/50 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
+              className="h-11 px-4 text-xs sm:h-10"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
               Refresh
-            </button>
+            </Button>
           </div>
 
           {isLoading ? (
-            <div className="p-6" aria-live="polite">
+            <div className="p-5 sm:p-6" aria-live="polite">
               <div
                 role="status"
-                className="mb-5 flex items-center gap-3 text-sm font-medium text-zinc-400"
+                className="mb-5 flex items-center gap-2.5 text-sm font-medium text-[#0D5C63]"
               >
-                <span className="h-2.5 w-2.5 rounded-full bg-orange-500 animate-pulse" />
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#0D5C63]" />
                 <span>Loading upcoming events...</span>
               </div>
               <div className="space-y-3">
                 {Array.from({ length: 4 }).map((_, index) => (
                   <div
                     key={index}
-                    className="h-14 w-full rounded-xl border border-white/5 bg-zinc-900/70 animate-pulse"
+                    className="h-14 w-full animate-pulse rounded-[5px] bg-[#EFEAE0]"
                   />
                 ))}
               </div>
@@ -239,45 +255,43 @@ export function AdminPage() {
           ) : errorMessage ? (
             <div
               role="alert"
-              className="m-6 flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/30 bg-rose-950/30 p-5 text-rose-200 sm:flex-row sm:items-center"
+              className="m-4 flex flex-col items-start justify-between gap-4 rounded-[5px] border-[1.5px] border-[#B91C1C] bg-[#FEF2F2] p-5 text-[#121316] sm:m-6 sm:flex-row sm:items-center"
             >
               <div className="flex items-start gap-3">
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" aria-hidden="true" />
+                <AlertCircle
+                  className="mt-0.5 h-5 w-5 shrink-0 text-[#B91C1C]"
+                  aria-hidden="true"
+                />
                 <div>
-                  <p className="font-semibold text-rose-100">Unable to load upcoming events</p>
-                  <p className="mt-1 text-sm text-rose-300">{errorMessage}</p>
+                  <p className="font-semibold text-[#121316]">Unable to load upcoming events</p>
+                  <p className="mt-1 text-sm text-[#991B1B]">{errorMessage}</p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => void fetchEvents()}
-                className="inline-flex items-center gap-2 rounded-xl border border-rose-400/30 bg-rose-500/20 px-4 py-2 text-sm font-semibold text-rose-100 transition-colors hover:bg-rose-500/30 cursor-pointer"
-              >
+              <Button variant="primary" onClick={() => void fetchEvents()} className="shrink-0">
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />
                 Try Again
-              </button>
+              </Button>
             </div>
           ) : events.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-              <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
-                <Calendar className="h-7 w-7" aria-hidden="true" />
+            <div className="flex flex-col items-center justify-center px-5 py-14 text-center sm:px-6 sm:py-16">
+              <div className="inline-flex h-12 w-12 items-center justify-center rounded-[5px] border-[1.5px] border-[#121316] bg-[#0D5C63] text-[#FFFCF7]">
+                <Calendar className="h-6 w-6" aria-hidden="true" />
               </div>
-              <h3 className="font-display mt-5 text-3xl tracking-wider text-white">
-                No Upcoming Events Scheduled
-              </h3>
-              <p className="mt-2 max-w-md text-sm text-zinc-400">
-                Publish your first concert, conference, or championship event to start accepting
-                bookings.
+              <DisplayHeading as="h3" size="section" highlight="Scheduled" className="mt-4">
+                No Upcoming Events
+              </DisplayHeading>
+              <p className="mt-2 max-w-md text-sm text-[#555861]">
+                Create your first concert, conference, or live show to begin accepting bookings.
               </p>
             </div>
-          ) : (
+          ) : isDesktopTable ? (
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-white/10 text-left text-sm">
-                <thead className="bg-[#08080c] text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              <table className="min-w-full divide-y divide-[#121316]/12 text-left text-sm">
+                <thead className="bg-[#F7F3EC]/85 text-xs font-semibold uppercase tracking-wide text-[#555861]">
                   <tr>
                     <th scope="col" className="px-5 py-3.5">
-                      Code &amp; Event
+                      Event &amp; Code
                     </th>
                     <th scope="col" className="px-4 py-3.5">
                       Venue
@@ -299,42 +313,44 @@ export function AdminPage() {
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/10">
+                <tbody className="divide-y divide-[#121316]/10">
                   {events.map((event) => {
                     const isSoldOut = event.availableSeats === 0;
                     return (
                       <tr
                         key={event.id}
                         data-testid={`admin-event-row-${event.id}`}
-                        className="transition-colors hover:bg-white/[0.03]"
+                        className="transition-colors hover:bg-[#F7F3EC]/60"
                       >
                         <td className="px-5 py-4">
-                          <p className="font-semibold text-white">{event.name}</p>
-                          <span className="mt-1 inline-block rounded border border-white/15 bg-black/50 px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-300">
+                          <p className="heading-card text-lg text-[#121316] break-words">
+                            {event.name}
+                          </p>
+                          <span className="mt-1 inline-block rounded-[5px] border border-[#121316]/15 bg-[#F7F3EC] px-2 py-0.5 text-xs font-medium tabular-nums text-[#555861]">
                             {event.eventCode}
                           </span>
                         </td>
-                        <td className="px-4 py-4 text-zinc-300">{event.venue}</td>
+                        <td className="px-4 py-4 font-medium text-[#121316]/80">{event.venue}</td>
                         <td className="px-4 py-4">
-                          <span className="rounded-full border border-orange-500/35 bg-orange-500/10 px-2.5 py-1 text-xs font-semibold text-orange-300">
+                          <span className="inline-block whitespace-nowrap rounded-[5px] bg-[#0D5C63]/10 px-2.5 py-1 text-xs font-semibold text-[#0D5C63]">
                             {event.category}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-4 text-zinc-300">
+                        <td className="whitespace-nowrap px-4 py-4 text-xs text-[#555861]">
                           {formatEventDate(event.eventDateTime)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-4 font-bold text-white">
-                          ${event.ticketPrice.toFixed(2)}
+                        <td className="whitespace-nowrap px-4 py-4 font-semibold tabular-nums text-[#121316]">
+                          {formatInr(event.ticketPrice)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-4">
+                        <td className="whitespace-nowrap px-4 py-4 tabular-nums">
                           <span
                             className={`inline-flex items-center gap-1.5 font-semibold ${
-                              isSoldOut ? 'text-rose-400' : 'text-emerald-300'
+                              isSoldOut ? 'text-[#B91C1C]' : 'text-[#0D5C63]'
                             }`}
                           >
                             {event.availableSeats}
                             {isSoldOut && (
-                              <span className="rounded-full border border-rose-500/40 bg-rose-950/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                              <span className="rounded-[5px] bg-[#FEF2F2] px-2 py-0.5 text-[11px] font-semibold text-[#991B1B]">
                                 Sold Out
                               </span>
                             )}
@@ -342,32 +358,32 @@ export function AdminPage() {
                         </td>
                         <td className="whitespace-nowrap px-5 py-4 text-right">
                           <div className="inline-flex items-center justify-end gap-2">
-                            <button
-                              type="button"
+                            <Button
+                              variant="primary"
+                              size="sm"
                               onClick={() => setActiveModal({ type: 'addSeats', event })}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-orange-500/35 bg-orange-500/10 px-3 py-1.5 text-xs font-bold text-orange-300 transition-colors hover:bg-orange-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
                             >
                               <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
                               Add Seats
-                            </button>
+                            </Button>
 
-                            <button
-                              type="button"
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => setActiveModal({ type: 'edit', event })}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/30 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
                             >
                               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                               Edit
-                            </button>
+                            </Button>
 
-                            <button
-                              type="button"
+                            <Button
+                              variant="danger"
+                              size="sm"
                               onClick={() => setActiveModal({ type: 'delete', event })}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 cursor-pointer"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               Delete
-                            </button>
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -375,6 +391,90 @@ export function AdminPage() {
                   })}
                 </tbody>
               </table>
+            </div>
+          ) : (
+            /* Adaptive Mobile & Tablet Card List (< 1024px) — zero cramped table scrolling */
+            <div className="divide-y divide-[#121316]/12">
+              {events.map((event) => {
+                const isSoldOut = event.availableSeats === 0;
+                return (
+                  <article
+                    key={event.id}
+                    data-testid={`admin-event-row-${event.id}`}
+                    className="space-y-3.5 p-4 sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="heading-card text-xl text-[#121316] break-words">
+                          {event.name}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <span className="rounded-[5px] border border-[#121316]/15 bg-[#F7F3EC] px-2 py-0.5 text-xs font-medium tabular-nums text-[#555861]">
+                            {event.eventCode}
+                          </span>
+                          <span className="rounded-[5px] bg-[#0D5C63]/10 px-2 py-0.5 text-xs font-semibold text-[#0D5C63]">
+                            {event.category}
+                          </span>
+                        </div>
+                      </div>
+
+                      <p className="text-lg font-bold tabular-nums text-[#121316]">
+                        {formatTicketPrice(event.ticketPrice)}
+                      </p>
+                    </div>
+
+                    <dl className="grid grid-cols-1 gap-1.5 text-xs text-[#555861] sm:grid-cols-2">
+                      <div>
+                        <span className="font-semibold text-[#121316]">Venue: </span>
+                        <span>{event.venue}</span>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-[#121316]">Date: </span>
+                        <span>{formatEventDate(event.eventDateTime)}</span>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-[#121316]">Seats: </span>
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            isSoldOut ? 'text-[#B91C1C]' : 'text-[#0D5C63]'
+                          }`}
+                        >
+                          {event.availableSeats} {isSoldOut ? '(Sold Out)' : 'available'}
+                        </span>
+                      </div>
+                    </dl>
+
+                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
+                      <Button
+                        variant="primary"
+                        onClick={() => setActiveModal({ type: 'addSeats', event })}
+                        className="h-11 w-full px-3 text-xs"
+                      >
+                        <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        Add Seats
+                      </Button>
+
+                      <Button
+                        variant="secondary"
+                        onClick={() => setActiveModal({ type: 'edit', event })}
+                        className="h-11 w-full px-3 text-xs"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Edit
+                      </Button>
+
+                      <Button
+                        variant="danger"
+                        onClick={() => setActiveModal({ type: 'delete', event })}
+                        className="h-11 w-full px-3 text-xs"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Delete
+                      </Button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>

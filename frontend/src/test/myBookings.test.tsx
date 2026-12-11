@@ -138,7 +138,7 @@ describe('EventHub My Bookings Page (/bookings)', () => {
       expect(within(card).getByText(/#?501/)).toBeInTheDocument();
       expect(within(card).getByText(/2 tickets/i)).toBeInTheDocument();
       expect(within(card).getByText(/2026/)).toBeInTheDocument();
-      expect(within(card).getByText(/\$150\.00/)).toBeInTheDocument();
+      expect(within(card).getByText(/₹150\.00/)).toBeInTheDocument();
       expect(within(card).getByTestId('booking-status-501')).toHaveTextContent(/confirmed/i);
 
       expect(fetchMock).toHaveBeenCalledWith(
@@ -171,7 +171,9 @@ describe('EventHub My Bookings Page (/bookings)', () => {
 
       renderBookingsPage();
 
-      expect(await screen.findByText(/no bookings yet|no bookings found/i)).toBeInTheDocument();
+      expect(
+        await screen.findByRole('heading', { name: /no bookings yet/i })
+      ).toBeInTheDocument();
     });
 
     it('shows an error alert when fetching bookings fails', async () => {
@@ -275,7 +277,9 @@ describe('EventHub My Bookings Page (/bookings)', () => {
         );
       });
 
-      expect(await screen.findByText(/booking cancelled/i)).toBeInTheDocument();
+      expect(
+        await screen.findByRole('heading', { name: /booking cancelled/i })
+      ).toBeInTheDocument();
 
       await waitFor(() => {
         expect(screen.getByTestId('booking-status-501')).toHaveTextContent(/cancelled/i);
@@ -342,7 +346,9 @@ describe('EventHub My Bookings Page (/bookings)', () => {
         })
       );
 
-      expect(await screen.findByText(/booking cancelled/i)).toBeInTheDocument();
+      expect(
+        await screen.findByRole('heading', { name: /booking cancelled/i })
+      ).toBeInTheDocument();
     });
 
     it('displays the backend error on failed cancellation without changing booking status locally', async () => {

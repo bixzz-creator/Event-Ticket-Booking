@@ -3,6 +3,16 @@ import { LoginResponse, RegisterResponse } from '../types/auth';
 export const TOKEN_STORAGE_KEY = 'eventhub_token';
 export const USER_STORAGE_KEY = 'eventhub_user';
 
+/** Production: set VITE_API_BASE_URL to the Render API origin (no trailing slash). */
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+
+function resolveApiUrl(path: string): string {
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return path;
+  }
+  return `${API_BASE_URL}${path}`;
+}
+
 export class ApiError extends Error {
   status: number;
 
@@ -56,7 +66,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     }
   }
 
-  const response = await fetch(path, {
+  const response = await fetch(resolveApiUrl(path), {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,

@@ -82,7 +82,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
   describe('access control and event listing', () => {
     it('redirects unauthenticated users to /login and non-admin users to /events', async () => {
       const { unmount } = renderAdminPage();
-      expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: /login/i })).toBeInTheDocument();
       unmount();
 
       seedSession('user');
@@ -103,12 +103,12 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       expect(within(row1).getByText('EVT-MUS-101')).toBeInTheDocument();
       expect(within(row1).getByText(/Grand Arena/i)).toBeInTheDocument();
       expect(within(row1).getByText('Music')).toBeInTheDocument();
-      expect(within(row1).getByText(/\$75\.00/)).toBeInTheDocument();
+      expect(within(row1).getByText(/₹75\.00/)).toBeInTheDocument();
       expect(within(row1).getByText(/42/)).toBeInTheDocument();
 
       const row2 = screen.getByTestId('admin-event-row-2');
       expect(within(row2).getByText('Future AI Summit')).toBeInTheDocument();
-      expect(within(row2).getByText(/\$0\.00/)).toBeInTheDocument();
+      expect(within(row2).getByText(/₹0\.00/)).toBeInTheDocument();
 
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/events',
@@ -139,7 +139,12 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       expect(screen.getByRole('status')).toHaveTextContent(/loading upcoming events/i);
 
       resolveFetch(createJsonResponse({ events: [] }));
-      expect(await screen.findByText(/no upcoming events scheduled/i)).toBeInTheDocument();
+      expect(
+        await screen.findByRole('heading', { name: /no upcoming events/i })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/create your first concert, conference, or live show/i)
+      ).toBeInTheDocument();
       unmount();
 
       fetchMock.mockResolvedValueOnce(

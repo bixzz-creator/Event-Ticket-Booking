@@ -12,15 +12,16 @@ interface ModalDialogProps {
 }
 
 /**
- * Shared accessible modal overlay and animated dialog shell reused across
- * booking, cancellation, and admin modals.
+ * Shared accessible modal overlay and neo-brutalist dialog shell.
+ * Responsive across narrow portrait phones, mobile landscape, tablets, and desktops
+ * with contained vertical scrolling so dialogs never clip off-screen.
  */
 export function ModalDialog({
   labelledBy,
   isLockedRef,
   onClose,
   maxWidthClass = 'max-w-lg',
-  panelClassName = 'p-6',
+  panelClassName = 'p-4 sm:p-6',
   children,
 }: ModalDialogProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -34,7 +35,7 @@ export function ModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-[#121316]/72 p-3 backdrop-blur-xs sm:p-4"
       onClick={(clickEvent) => {
         if (clickEvent.target === clickEvent.currentTarget && !isLockedRef.current) {
           onClose();
@@ -47,10 +48,10 @@ export function ModalDialog({
         aria-modal="true"
         aria-labelledby={labelledBy}
         tabIndex={-1}
-        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 12 }}
+        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.97, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: 'easeOut' }}
-        className={`relative my-auto max-h-[90vh] w-full ${maxWidthClass} overflow-y-auto rounded-2xl border border-white/15 bg-[#0c0c11] text-zinc-100 shadow-2xl shadow-black/80 focus:outline-none ${panelClassName}`}
+        transition={{ duration: 0.18, ease: 'easeOut' }}
+        className={`relative my-auto max-h-[calc(100dvh-1.5rem)] w-full ${maxWidthClass} overflow-y-auto overscroll-contain rounded-lg border-[1.5px] border-[#121316] bg-[#FFFCF7] text-[#121316] shadow-[6px_6px_0_#000000] focus:outline-none sm:max-h-[90dvh] ${panelClassName}`}
       >
         {children}
       </motion.div>

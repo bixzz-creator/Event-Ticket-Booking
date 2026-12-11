@@ -1,14 +1,11 @@
 import { FormEvent, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import {
-  AUTH_INPUT_CLASS,
-  AUTH_LABEL_CLASS,
-  AuthCardLayout,
-} from '../components/AuthCardLayout';
+import { AUTH_INPUT_CLASS, AUTH_LABEL_CLASS, AuthCardLayout } from '../components/AuthCardLayout';
+import { Button } from '../components/Button';
 import { useAuth } from '../context/AuthContext';
 import { getErrorMessage, loginApi } from '../services/api';
 
-interface LoginLocationState {
+interface LocationState {
   successMessage?: string;
 }
 
@@ -16,7 +13,7 @@ export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const locationState = (location.state ?? null) as LoginLocationState | null;
+  const state = (location.state as LocationState | null) ?? null;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,12 +23,13 @@ export function LoginPage() {
 
   function validate(): boolean {
     const errors: { email?: string; password?: string } = {};
+    const trimmedEmail = email.trim();
 
-    if (!email.trim()) {
-      errors.email = 'Email is required';
+    if (!trimmedEmail) {
+      errors.email = 'Email is required.';
     }
     if (!password) {
-      errors.password = 'Password is required';
+      errors.password = 'Password is required.';
     }
 
     setFieldErrors(errors);
@@ -54,9 +52,12 @@ export function LoginPage() {
       });
 
       login(response.token, response.user);
-      navigate('/events', { replace: true });
+      navigate('/events', {
+        replace: true,
+        state: { justLoggedIn: true },
+      });
     } catch (error) {
-      setServerError(getErrorMessage(error, 'Unable to sign in. Please try again.'));
+      setServerError(getErrorMessage(error, 'Unable to log in. Please try again.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -64,45 +65,47 @@ export function LoginPage() {
 
   return (
     <AuthCardLayout
-      eyebrow="EventHub Access"
-      title="Sign In"
-      subtitle="Welcome back. Sign in to explore upcoming events and manage your tickets."
+      variant="login"
+      eyebrow="Member Access"
+      titlePrefix="Account"
+      titleHighlight="Login"
+      subtitle="Log in to browse upcoming events and manage your tickets."
     >
-      {locationState?.successMessage && (
+      {state?.successMessage && (
         <div
           role="status"
-          className="mt-6 rounded-xl border border-emerald-500/30 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-200"
+          className="mt-4 rounded-[5px] border-[1.5px] border-[#0D5C63] bg-[#0D5C63]/10 px-3.5 py-2.5 text-sm font-medium text-[#0D5C63]"
         >
-          {locationState.successMessage}
+          {state.successMessage}
         </div>
       )}
 
       {serverError && (
         <div
           role="alert"
-          className="mt-6 rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
+          className="mt-4 rounded-[5px] border-[1.5px] border-[#B91C1C] bg-[#FEF2F2] px-3.5 py-2.5 text-sm font-medium text-[#991B1B]"
         >
           {serverError}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+      <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-3.5">
         <div>
           <label htmlFor="login-email" className={AUTH_LABEL_CLASS}>
             Email
           </label>
           <input
             id="login-email"
-            name="email"
             type="email"
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
+            aria-invalid={Boolean(fieldErrors.email)}
             className={AUTH_INPUT_CLASS}
           />
           {fieldErrors.email && (
-            <p className="mt-1.5 text-xs font-medium text-rose-400">{fieldErrors.email}</p>
+            <p className="mt-1 text-xs font-semibold text-[#B91C1C]">{fieldErrors.email}</p>
           )}
         </div>
 
@@ -112,31 +115,32 @@ export function LoginPage() {
           </label>
           <input
             id="login-password"
-            name="password"
             type="password"
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter your password"
+            aria-invalid={Boolean(fieldErrors.password)}
             className={AUTH_INPUT_CLASS}
           />
           {fieldErrors.password && (
-            <p className="mt-1.5 text-xs font-medium text-rose-400">{fieldErrors.password}</p>
+            <p className="mt-1 text-xs font-semibold text-[#B91C1C]">{fieldErrors.password}</p>
           )}
         </div>
 
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="w-full rounded-xl bg-orange-500 px-4 py-3 text-sm font-bold text-black shadow-lg shadow-orange-500/25 transition-all hover:bg-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-60 cursor-pointer"
-        >
-          {isSubmitting ? 'Signing in...' : 'Sign In'}
-        </button>
+        <div className="pt-1">
+          <Button type="submit" variant="primary" disabled={isSubmitting} className="w-full">
+            {isSubmitting ? 'Logging in...' : 'Login'}
+          </Button>
+        </div>
       </form>
 
-      <p className="mt-6 text-center text-sm text-zinc-400">
+      <p className="mt-5 text-center text-sm text-[#555861]">
         Don&apos;t have an account?{' '}
-        <Link to="/register" className="font-semibold text-orange-400 hover:text-orange-300">
+        <Link
+          to="/register"
+          className="font-semibold text-[#0D5C63] underline decoration-[#0D5C63]/40 underline-offset-4 hover:text-[#121316]"
+        >
           Create an account
         </Link>
       </p>

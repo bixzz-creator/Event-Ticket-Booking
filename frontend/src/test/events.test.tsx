@@ -117,7 +117,7 @@ describe('EventHub Event Dashboard (/events)', () => {
       expect(screen.getByText('EVT-MUS-101')).toBeInTheDocument();
       expect(screen.getByText(/Grand Arena/i)).toBeInTheDocument();
       expect(screen.getByText('Music')).toBeInTheDocument();
-      expect(screen.getByText(/\$75\.00/)).toBeInTheDocument();
+      expect(screen.getByText(/₹75\.00/)).toBeInTheDocument();
       expect(screen.getByText(/42 seats left/i)).toBeInTheDocument();
 
       expect(fetchMock).toHaveBeenCalledWith(
@@ -135,7 +135,10 @@ describe('EventHub Event Dashboard (/events)', () => {
 
       renderEventsPage();
 
-      expect(await screen.findByText(/no upcoming events found/i)).toBeInTheDocument();
+      expect(
+        await screen.findByRole('heading', { name: /no upcoming events/i })
+      ).toBeInTheDocument();
+      expect(screen.getByText(/try adjusting or clearing your search filters/i)).toBeInTheDocument();
     });
 
     it('displays an error alert when the events API fails', async () => {

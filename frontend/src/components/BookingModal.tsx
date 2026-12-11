@@ -2,119 +2,109 @@ import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertCircle,
   Calendar,
-  CheckCircle2,
+  Download,
   Loader2,
   MapPin,
   Minus,
   Plus,
+  Share2,
   Ticket,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import { FormEvent, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { getErrorMessage } from '../services/api';
 import { bookEventTicketsApi } from '../services/bookingsApi';
 import { BookingRecord } from '../types/booking';
 import { EventItem } from '../types/event';
+import { launchBookingConfetti } from '../utils/celebration';
+import {
+  isCelebrationSoundMuted,
+  playPartyPopperSound,
+  primeCelebrationAudio,
+  setCelebrationSoundMuted,
+  subscribeSoundPreference,
+} from '../utils/celebrationSound';
+import { calculateBookingTotal, formatInr, formatTicketPrice } from '../utils/currency';
 import { formatEventDate } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
+import {
+  downloadTicketSouvenirPng,
+  renderTicketSouvenirToCanvas,
+  type ShareableTicketData,
+} from '../utils/ticketShare';
+import { Button } from './Button';
+import { DisplayHeading } from './DisplayHeading';
 import { EventImage } from './EventImage';
+import { ModalDialog } from './ModalDialog';
+import { TicketShareModal } from './TicketShareModal';
 
 interface BookingModalProps {
   event: EventItem;
   onClose: () => void;
-  onBookingSuccess: () => Promise<void> | void;
+  onBookingSuccess: () => Promise<void>;
 }
 
-function validateTicketQuantity(
-  rawValue: string,
-  availableSeats: number
-): { valid: true; count: number } | { valid: false; error: string } {
-  const trimmed = rawValue.trim();
-  if (!trimmed) {
-    return {
-      valid: false,
-      error: 'Please enter a positive whole number of tickets (at least 1).',
-    };
+function parsePositiveInteger(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
   }
-
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return {
-      valid: false,
-      error: 'Ticket quantity must be a positive whole number (at least 1).',
-    };
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value < 1) {
+    return null;
   }
-
-  if (!Number.isInteger(parsed)) {
-    return { valid: false, error: 'Ticket quantity must be a whole number.' };
-  }
-
-  if (parsed > availableSeats) {
-    return {
-      valid: false,
-      error: `Ticket quantity cannot exceed the ${availableSeats} available seats.`,
-    };
-  }
-
-  return { valid: true, count: parsed };
-}
-
-function calculateTotalPrice(quantity: number, unitPrice: number): number {
-  if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
-    return 0;
-  }
-  const unitCents = Math.round(unitPrice * 100);
-  return Math.round(quantity * unitCents) / 100;
+  return value;
 }
 
 export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalProps) {
-  const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
-
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const prefersReducedMotion = useReducedMotion();
   const isSubmittingRef = useRef(false);
-  const hasConfirmedRef = useRef(false);
+  const hasCelebratedRef = useRef(false);
+  const stopConfettiRef = useRef<(() => void) | null>(null);
 
   const [quantityInput, setQuantityInput] = useState('1');
-  const [errorMessage, setErrorMessage] = useState('');
-  const [refreshWarning, setRefreshWarning] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
+  const [refreshWarning, setRefreshWarning] = useState('');
+  const [soundMuted, setSoundMuted] = useState<boolean>(() => isCelebrationSoundMuted());
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
   const media = getEventMedia(event.category);
-  const parsedQuantity = Number(quantityInput);
-  const totalPrice = calculateTotalPrice(parsedQuantity, event.ticketPrice);
 
-  const canDecrease = !isSubmitting && Number.isInteger(parsedQuantity) && parsedQuantity > 1;
+  useEffect(() => subscribeSoundPreference(setSoundMuted), []);
+
+  useEffect(() => {
+    return () => {
+      stopConfettiRef.current?.();
+      stopConfettiRef.current = null;
+    };
+  }, []);
+
+  const parsedQuantity = parsePositiveInteger(quantityInput);
+  const effectiveQuantity = parsedQuantity ?? 0;
+  const totalPrice = calculateBookingTotal(event.ticketPrice, effectiveQuantity);
+
+  const canDecrease = !isSubmitting && effectiveQuantity > 1;
   const canIncrease =
-    !isSubmitting &&
-    Number.isInteger(parsedQuantity) &&
-    parsedQuantity >= 1 &&
-    parsedQuantity < event.availableSeats;
-
-  useAccessibleDialog({
-    dialogRef,
-    isLockedRef: isSubmittingRef,
-    onClose,
-  });
+    !isSubmitting && effectiveQuantity >= 1 && effectiveQuantity < event.availableSeats;
 
   function handleDecrease() {
-    if (!canDecrease) {
-      return;
-    }
+    if (!canDecrease) return;
     setErrorMessage('');
-    setQuantityInput(String(parsedQuantity - 1));
+    setQuantityInput(String(effectiveQuantity - 1));
   }
 
   function handleIncrease() {
-    if (!canIncrease) {
-      return;
-    }
+    if (!canIncrease) return;
     setErrorMessage('');
-    setQuantityInput(String(parsedQuantity + 1));
+    setQuantityInput(String(effectiveQuantity + 1));
   }
 
   function handleQuantityChange(nextValue: string) {
@@ -122,30 +112,62 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
     setQuantityInput(nextValue);
   }
 
+  function handleToggleSound() {
+    setCelebrationSoundMuted(!soundMuted);
+  }
+
+  function validateQuantity(): number | null {
+    const qty = parsePositiveInteger(quantityInput);
+    if (qty === null) {
+      setErrorMessage('Please enter a valid whole number of tickets (at least 1).');
+      return null;
+    }
+
+    if (qty > event.availableSeats) {
+      setErrorMessage(
+        `Only ${event.availableSeats} ${event.availableSeats === 1 ? 'seat is' : 'seats are'} available for this event.`
+      );
+      return null;
+    }
+
+    return qty;
+  }
+
   async function handleSubmit(formEvent: FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
-
-    if (isSubmittingRef.current || hasConfirmedRef.current) {
+    if (isSubmittingRef.current) {
       return;
     }
 
-    const validation = validateTicketQuantity(quantityInput, event.availableSeats);
-    if (!validation.valid) {
-      setErrorMessage(validation.error);
+    const qty = validateQuantity();
+    if (qty === null) {
       return;
     }
 
-    setErrorMessage('');
-    setRefreshWarning('');
-    setIsSubmitting(true);
+    primeCelebrationAudio();
+
     isSubmittingRef.current = true;
+    setIsSubmitting(true);
+    setErrorMessage('');
 
     try {
-      const response = await bookEventTicketsApi(event.id, validation.count);
-      hasConfirmedRef.current = true;
+      const response = await bookEventTicketsApi(event.id, qty);
       setConfirmedBooking(response.booking);
 
-      // Isolate availability refresh so a refresh failure never marks a confirmed booking as failed
+      if (!hasCelebratedRef.current) {
+        hasCelebratedRef.current = true;
+        try {
+          stopConfettiRef.current = launchBookingConfetti();
+        } catch {
+          // Animation failure must never affect booking confirmation
+        }
+        try {
+          playPartyPopperSound();
+        } catch {
+          // Audio failure must never affect booking confirmation
+        }
+      }
+
       try {
         await onBookingSuccess();
       } catch {
@@ -164,258 +186,450 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
     navigate('/bookings');
   }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md"
-      onClick={(clickEvent) => {
-        if (clickEvent.target === clickEvent.currentTarget && !isSubmittingRef.current) {
-          onClose();
-        }
-      }}
-    >
-      <motion.div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="booking-modal-title"
-        tabIndex={-1}
-        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 14 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: 'easeOut' }}
-        className="relative my-auto max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0c0c11] text-zinc-100 shadow-2xl shadow-black/80 focus:outline-none"
-      >
-        <div className="relative h-40 w-full overflow-hidden bg-zinc-950 sm:h-44">
-          <EventImage
-            src={media.imageUrl}
-            alt={event.name}
-            fallbackGradient={media.fallbackGradient}
-            eager
-            className="h-full w-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0c0c11] via-[#0c0c11]/60 to-black/30" />
+  const shareableData: ShareableTicketData | null = confirmedBooking
+    ? {
+        eventName: event.name,
+        category: event.category,
+        venue: event.venue,
+        eventDateTime: event.eventDateTime,
+        ticketCount: confirmedBooking.ticketCount,
+      }
+    : null;
 
-          <div className="absolute left-4 top-4 flex flex-wrap items-center gap-2 pr-12">
-            <span className="rounded-full border border-orange-500/40 bg-black/75 px-3 py-1 text-xs font-bold uppercase tracking-wider text-orange-300 backdrop-blur-sm">
-              {event.category}
+  async function handleQuickSavePng() {
+    if (!shareableData) return;
+    setSaveNotice(null);
+    const dataUrl = await renderTicketSouvenirToCanvas(shareableData, {
+      imageUrl: media.imageUrl,
+    });
+    const ok = downloadTicketSouvenirPng(dataUrl, shareableData.eventName);
+    setSaveNotice(
+      ok
+        ? 'Ticket souvenir saved as PNG.'
+        : 'Could not save PNG directly. Open Share Ticket for more options.'
+    );
+  }
+
+  if (showShareModal && shareableData) {
+    return (
+      <TicketShareModal
+        ticketData={shareableData}
+        onClose={() => setShowShareModal(false)}
+      />
+    );
+  }
+
+  // Compact confirmation shell (mobile/tablet-first) — avoids oversized stacked chrome that clips in short viewports
+  if (confirmedBooking) {
+    return (
+      <ModalDialog
+        labelledBy="booking-modal-title"
+        isLockedRef={isSubmittingRef}
+        onClose={onClose}
+        maxWidthClass="max-w-md"
+        panelClassName="p-0"
+      >
+        <div
+          data-testid="booking-confirmation-panel"
+          className="flex max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden sm:max-h-[90dvh]"
+        >
+          {/* Compact sticky toolbar with clearly visible close */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-[#121316]/12 bg-[#F7F3EC] px-3 py-2.5 sm:px-4">
+            <span className="rounded-[5px] bg-[#0D5C63]/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#0D5C63]">
+              Booking Confirmed
             </span>
-            <span className="rounded-md border border-white/15 bg-black/75 px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-300 backdrop-blur-sm">
-              {event.eventCode}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="secondary"
+                size="icon"
+                onClick={handleToggleSound}
+                aria-label={soundMuted ? 'Unmute celebration sound' : 'Mute celebration sound'}
+                aria-pressed={soundMuted}
+                title={soundMuted ? 'Celebration sound muted' : 'Celebration sound on'}
+                className="h-11 w-11"
+              >
+                {soundMuted ? (
+                  <VolumeX className="h-4 w-4 text-[#555861]" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="h-4 w-4 text-[#0D5C63]" aria-hidden="true" />
+                )}
+              </Button>
+              <Button
+                variant="secondary"
+                size="icon"
+                aria-label="Dismiss dialog"
+                onClick={onClose}
+                className="h-11 w-11"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
           </div>
 
-          <button
-            type="button"
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3.5 sm:px-5 sm:py-5">
+            {/* Animated success mark + Anton YOU'RE IN! */}
+            <div className="flex flex-col items-center text-center">
+              <motion.div
+                initial={prefersReducedMotion ? false : { scale: 0.65, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 18 }}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-[5px] border-[1.5px] border-[#121316] bg-[#0D5C63] text-[#FFFCF7] shadow-[3px_3px_0_#121316] sm:h-12 sm:w-12"
+                aria-hidden="true"
+              >
+                <svg viewBox="0 0 24 24" className="h-6 w-6 sm:h-7 sm:w-7" fill="none">
+                  <motion.path
+                    d="M5 13l4 4L19 7"
+                    stroke="currentColor"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    initial={prefersReducedMotion ? false : { pathLength: 0 }}
+                    animate={{ pathLength: 1 }}
+                    transition={{ duration: 0.38, delay: 0.06, ease: 'easeOut' }}
+                  />
+                </svg>
+              </motion.div>
+
+              <motion.h2
+                id="booking-modal-title"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, delay: 0.08 }}
+                className="font-hero mt-2.5 text-[clamp(1.85rem,8vw,2.65rem)] leading-[0.94] tracking-[-0.02em] text-[#121316]"
+              >
+                YOU&apos;RE <span className="headline-highlight-teal">IN!</span>
+              </motion.h2>
+            </div>
+
+            {/* Compact digital ticket: image + meta + stub metrics */}
+            <motion.article
+              data-testid="confirmed-ticket-reveal"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.28, delay: 0.1, ease: 'easeOut' }}
+              className="mt-3.5 overflow-hidden rounded-lg border-[1.5px] border-[#121316] bg-[#FFFCF7] shadow-[4px_4px_0_#121316]"
+            >
+              <div className="grid grid-cols-[72px_1fr] gap-0 sm:grid-cols-[96px_1fr]">
+                <div className="relative min-h-[72px] overflow-hidden border-r-[1.5px] border-[#121316] bg-[#EFEAE0] sm:min-h-[96px]">
+                  <EventImage
+                    src={media.imageUrl}
+                    alt={event.name}
+                    fallbackGradient={media.fallbackGradient}
+                    eager
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0 px-3 py-2.5 sm:px-3.5 sm:py-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#0D5C63]">
+                    {event.category} · {event.eventCode}
+                  </p>
+                  <p className="heading-card mt-0.5 text-base leading-tight text-[#121316] break-words sm:text-lg">
+                    {event.name}
+                  </p>
+                  <dl className="mt-1.5 space-y-1 text-[11px] text-[#555861] sm:text-xs">
+                    <div className="flex items-start gap-1.5">
+                      <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                      <dd className="min-w-0 break-words font-medium text-[#121316]/85">
+                        {event.venue}
+                      </dd>
+                    </div>
+                    <div className="flex items-start gap-1.5">
+                      <Calendar
+                        className="mt-0.5 h-3 w-3 shrink-0 text-[#0D5C63]"
+                        aria-hidden="true"
+                      />
+                      <dd>{formatEventDate(event.eventDateTime)}</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 divide-x divide-[#FFFCF7]/18 border-t-[1.5px] border-dashed border-[#121316] bg-[#121316] text-[#FFFCF7]">
+                <div className="px-2 py-2.5 text-center sm:px-3 sm:py-3">
+                  <p className="text-[9px] uppercase tracking-wide text-[#F7F3EC]/55 sm:text-[10px]">
+                    Booking ID
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold tabular-nums text-[#68C6CE] sm:text-base">
+                    #{confirmedBooking.id}
+                  </p>
+                </div>
+                <div className="px-2 py-2.5 text-center sm:px-3 sm:py-3">
+                  <p className="text-[9px] uppercase tracking-wide text-[#F7F3EC]/55 sm:text-[10px]">
+                    Tickets
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#FFFCF7] sm:text-base">
+                    {confirmedBooking.ticketCount}{' '}
+                    {confirmedBooking.ticketCount === 1 ? 'seat' : 'seats'}
+                  </p>
+                </div>
+                <div className="px-2 py-2.5 text-center sm:px-3 sm:py-3">
+                  <p className="text-[9px] uppercase tracking-wide text-[#F7F3EC]/55 sm:text-[10px]">
+                    Total
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold tabular-nums text-[#FFFCF7] sm:text-base">
+                    {formatInr(confirmedBooking.totalPrice)}
+                  </p>
+                </div>
+              </div>
+            </motion.article>
+
+            {saveNotice && (
+              <p role="status" className="mt-2.5 text-center text-xs font-medium text-[#0D5C63]">
+                {saveNotice}
+              </p>
+            )}
+            {refreshWarning && (
+              <p className="mt-2 text-center text-xs font-medium text-[#991B1B]">{refreshWarning}</p>
+            )}
+
+            {/* Actions: Share/Save side-by-side; View My Bookings primary full-width */}
+            <div className="mt-3.5 space-y-2.5 pb-1">
+              <div
+                data-testid="booking-confirmation-share-row"
+                className="grid grid-cols-2 gap-2 sm:gap-2.5"
+              >
+                <Button
+                  variant="secondary"
+                  onClick={() => setShowShareModal(true)}
+                  className="h-11 w-full px-2 text-xs sm:px-3 sm:text-sm"
+                >
+                  <Share2 className="h-3.5 w-3.5 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                  Share Ticket
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={handleQuickSavePng}
+                  className="h-11 w-full px-2 text-xs sm:px-3 sm:text-sm"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                  Save Ticket
+                </Button>
+              </div>
+
+              <Button
+                variant="primary"
+                onClick={handleViewBookings}
+                className="h-11 w-full text-sm"
+              >
+                <Ticket className="h-4 w-4" aria-hidden="true" />
+                View My Bookings
+              </Button>
+            </div>
+          </div>
+        </div>
+      </ModalDialog>
+    );
+  }
+
+  return (
+    <ModalDialog
+      labelledBy="booking-modal-title"
+      isLockedRef={isSubmittingRef}
+      onClose={onClose}
+      maxWidthClass="max-w-xl"
+      panelClassName="p-0"
+    >
+      {/* Event Header Photography */}
+      <div className="relative h-36 w-full overflow-hidden border-b-[1.5px] border-[#121316] bg-[#121316] sm:h-44">
+        <EventImage
+          src={media.imageUrl}
+          alt={event.name}
+          fallbackGradient={media.fallbackGradient}
+          eager
+          className="h-full w-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#121316]/90 via-[#121316]/30 to-[#121316]/20" />
+
+        <div className="absolute left-3.5 top-3.5 flex flex-wrap items-center gap-1.5 pr-28 sm:left-4 sm:top-4 sm:gap-2">
+          <span className="rounded-[5px] bg-[#FFFCF7] px-2.5 py-1 text-xs font-semibold text-[#121316]">
+            {event.category}
+          </span>
+          <span className="rounded-[5px] bg-[#121316]/85 px-2.5 py-1 text-xs font-medium tabular-nums text-[#FFFCF7]">
+            {event.eventCode}
+          </span>
+        </div>
+
+        <div className="absolute right-3.5 top-3.5 flex items-center gap-2 sm:right-4 sm:top-4">
+          <Button
+            variant="on-dark"
+            size="icon"
+            onClick={handleToggleSound}
+            aria-label={soundMuted ? 'Unmute celebration sound' : 'Mute celebration sound'}
+            aria-pressed={soundMuted}
+            title={soundMuted ? 'Celebration sound muted' : 'Celebration sound on'}
+            className="h-11 w-11"
+          >
+            {soundMuted ? (
+              <VolumeX className="h-4 w-4 text-[#555861]" aria-hidden="true" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-[#0D5C63]" aria-hidden="true" />
+            )}
+          </Button>
+
+          <Button
+            variant="on-dark"
+            size="icon"
             aria-label="Dismiss dialog"
             disabled={isSubmitting}
             onClick={onClose}
-            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/70 text-zinc-200 backdrop-blur-sm transition-colors hover:border-orange-500/60 hover:text-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
+            className="h-11 w-11"
           >
             <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          <div className="absolute bottom-3 left-5 right-5">
-            <h2
-              id="booking-modal-title"
-              className="font-display text-3xl leading-none tracking-wide text-white sm:text-4xl"
-            >
-              {event.name}
-            </h2>
-          </div>
+          </Button>
         </div>
 
-        <div className="p-5 sm:p-6">
-          {confirmedBooking ? (
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.3, ease: 'easeOut' }}
-              className="space-y-6 py-2 text-center"
-            >
-              <motion.div
-                initial={prefersReducedMotion ? false : { scale: 0.7, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-2xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 shadow-lg shadow-emerald-500/10"
+        <div className="absolute bottom-3 left-4 right-4 sm:bottom-3.5 sm:left-5 sm:right-5">
+          <DisplayHeading
+            as="h2"
+            id="booking-modal-title"
+            size="modal"
+            tone="light"
+            className="break-words"
+          >
+            {event.name}
+          </DisplayHeading>
+        </div>
+      </div>
+
+      <div className="p-4 sm:p-6">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4 sm:space-y-5">
+            <dl className="grid grid-cols-1 gap-3 rounded-[5px] border-[1.5px] border-[#121316]/15 bg-[#F7F3EC] p-3.5 text-sm text-[#121316]/85 sm:grid-cols-2 sm:p-4">
+              <div className="flex items-start gap-2.5">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                <dd className="break-words font-medium text-[#121316]">{event.venue}</dd>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                <dd className="text-[13px] text-[#555861]">
+                  {formatEventDate(event.eventDateTime)}
+                </dd>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Ticket className="h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                <dd className="text-sm font-semibold tabular-nums text-[#121316]">
+                  {formatTicketPrice(event.ticketPrice)} per ticket
+                </dd>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Users className="h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                <dd className="text-sm font-semibold tabular-nums text-[#0D5C63]">
+                  {event.availableSeats} seats left
+                </dd>
+              </div>
+            </dl>
+
+            {errorMessage && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-[5px] border-[1.5px] border-[#B91C1C] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#991B1B]"
               >
-                <CheckCircle2 className="h-9 w-9" aria-hidden="true" />
-              </motion.div>
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" aria-hidden="true" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
+            {/* Touch-Friendly Equal-Height Ticket Quantity Stepper */}
+            <div className="flex flex-col justify-between gap-3.5 rounded-[5px] border-[1.5px] border-[#121316]/15 bg-[#F7F3EC] p-3.5 sm:flex-row sm:items-center sm:p-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.22em] text-emerald-400">
-                  Booking #{confirmedBooking.id}
-                </p>
-                <h3 className="font-display mt-1 text-4xl tracking-wider text-white">
-                  Booking Confirmed
-                </h3>
-                <p className="mt-2 text-sm text-zinc-300">
-                  Your seats for <span className="font-semibold text-white">{event.name}</span> are
-                  reserved.
+                <label
+                  htmlFor="booking-ticket-quantity"
+                  className="block text-sm font-semibold text-[#121316]"
+                >
+                  Ticket Quantity
+                </label>
+                <p className="mt-0.5 text-xs text-[#555861]">
+                  Up to {event.availableSeats} available
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-[#08080c] p-4 text-left text-sm">
-                <div>
-                  <p className="text-xs uppercase tracking-wider text-zinc-500">Tickets Booked</p>
-                  <p className="mt-1 font-bold text-white">
-                    {confirmedBooking.ticketCount}{' '}
-                    {confirmedBooking.ticketCount === 1 ? 'Ticket' : 'Tickets'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs uppercase tracking-wider text-zinc-500">Total Paid</p>
-                  <p className="mt-1 font-bold text-orange-400">
-                    ${confirmedBooking.totalPrice.toFixed(2)}
-                  </p>
-                </div>
+              <div className="inline-flex items-center gap-2.5">
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label="Decrease quantity"
+                  disabled={!canDecrease}
+                  onClick={handleDecrease}
+                  className="h-11 w-11"
+                >
+                  <Minus className="h-4 w-4" aria-hidden="true" />
+                </Button>
+
+                <input
+                  id="booking-ticket-quantity"
+                  type="number"
+                  min="1"
+                  max={event.availableSeats}
+                  step="any"
+                  value={quantityInput}
+                  disabled={isSubmitting}
+                  onChange={(e) => handleQuantityChange(e.target.value)}
+                  className="h-11 w-20 rounded-[5px] border-[1.5px] border-[#121316] bg-[#FFFCF7] text-center text-base font-bold tabular-nums text-[#121316] focus:border-[#0D5C63] focus:outline-none focus:ring-2 focus:ring-[#0D5C63]/15"
+                />
+
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label="Increase quantity"
+                  disabled={!canIncrease}
+                  onClick={handleIncrease}
+                  className="h-11 w-11"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-4 border-t border-[#121316]/12 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-xs font-medium text-[#555861]">Total Amount</p>
+                <p
+                  data-testid="booking-total-price"
+                  className="font-sans text-3xl font-bold tabular-nums text-[#0D5C63]"
+                >
+                  <motion.span
+                    key={totalPrice}
+                    initial={prefersReducedMotion ? false : { opacity: 0.65, y: -3 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                    className="inline-block"
+                  >
+                    {formatInr(totalPrice)}
+                  </motion.span>
+                </p>
               </div>
 
-              {refreshWarning && (
-                <p className="text-xs text-amber-300">{refreshWarning}</p>
-              )}
-
-              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
+              <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-end">
+                <Button
+                  variant="secondary"
+                  disabled={isSubmitting}
                   onClick={onClose}
-                  className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 px-5 py-2.5 text-sm font-semibold text-zinc-200 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
+                  className="w-full sm:w-auto"
                 >
-                  Done
-                </button>
-                <button
-                  type="button"
-                  onClick={handleViewBookings}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-6 py-2.5 text-sm font-bold text-black shadow-lg shadow-orange-500/25 transition-all hover:bg-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black cursor-pointer"
+                  Cancel
+                </Button>
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={isSubmitting}
+                  className="w-full sm:w-auto"
                 >
-                  <Ticket className="h-4 w-4" aria-hidden="true" />
-                  View My Bookings
-                </button>
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      Confirming...
+                    </>
+                  ) : (
+                    <>
+                      <Ticket className="h-4 w-4" aria-hidden="true" />
+                      Confirm Booking
+                    </>
+                  )}
+                </Button>
               </div>
-            </motion.div>
-          ) : (
-            <form onSubmit={handleSubmit} noValidate className="space-y-5">
-              <dl className="grid grid-cols-1 gap-2.5 rounded-xl border border-white/10 bg-[#08080c] p-4 text-sm text-zinc-300 sm:grid-cols-2">
-                <div className="flex items-center gap-2.5">
-                  <MapPin className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
-                  <dd className="truncate">{event.venue}</dd>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <Calendar className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
-                  <dd>{formatEventDate(event.eventDateTime)}</dd>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <Ticket className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
-                  <dd>${event.ticketPrice.toFixed(2)} per ticket</dd>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <Users className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
-                  <dd>{event.availableSeats} seats left</dd>
-                </div>
-              </dl>
-
-              {errorMessage && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
-                >
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
-
-              <div className="flex flex-col justify-between gap-4 rounded-xl border border-white/10 bg-[#08080c] p-4 sm:flex-row sm:items-center">
-                <div>
-                  <label
-                    htmlFor="booking-ticket-quantity"
-                    className="block text-xs font-semibold uppercase tracking-wider text-zinc-400"
-                  >
-                    Ticket Quantity
-                  </label>
-                  <p className="mt-0.5 text-xs text-zinc-500">
-                    Max {event.availableSeats} available
-                  </p>
-                </div>
-
-                <div className="inline-flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Decrease quantity"
-                    disabled={!canDecrease}
-                    onClick={handleDecrease}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-zinc-200 transition-colors hover:border-orange-500/60 hover:text-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <Minus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-
-                  <input
-                    id="booking-ticket-quantity"
-                    type="number"
-                    min="1"
-                    max={event.availableSeats}
-                    step="any"
-                    value={quantityInput}
-                    disabled={isSubmitting}
-                    onChange={(e) => handleQuantityChange(e.target.value)}
-                    className="h-10 w-20 rounded-xl border border-white/15 bg-[#050507] text-center text-base font-bold text-white focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
-                  />
-
-                  <button
-                    type="button"
-                    aria-label="Increase quantity"
-                    disabled={!canIncrease}
-                    onClick={handleIncrease}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-zinc-200 transition-colors hover:border-orange-500/60 hover:text-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-4 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                    Total Amount
-                  </p>
-                  <p
-                    data-testid="booking-total-price"
-                    className="font-display text-4xl tracking-wide text-orange-400"
-                  >
-                    ${totalPrice.toFixed(2)}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={onClose}
-                    className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 py-2.5 text-sm font-bold text-black shadow-lg shadow-orange-500/25 transition-all hover:bg-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        Confirming...
-                      </>
-                    ) : (
-                      <>
-                        <Ticket className="h-4 w-4" aria-hidden="true" />
-                        Confirm Booking
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
-        </div>
-      </motion.div>
-    </div>
+            </div>
+          </form>
+      </div>
+    </ModalDialog>
   );
 }

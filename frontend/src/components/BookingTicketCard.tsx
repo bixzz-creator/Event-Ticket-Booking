@@ -1,205 +1,200 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { Calendar, Clock, MapPin, Receipt, Ticket, XCircle } from 'lucide-react';
+import {
+  Ban,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Download,
+  MapPin,
+  Share2,
+  Ticket,
+  XCircle,
+} from 'lucide-react';
 import { BookingWithEvent } from '../types/booking';
+import { formatInr } from '../utils/currency';
 import { formatEventDate, hasEventStarted } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
+import { Button } from './Button';
+import { DisplayHeading } from './DisplayHeading';
 import { EventImage } from './EventImage';
 
 interface BookingTicketCardProps {
   booking: BookingWithEvent;
-  index: number;
+  index?: number;
   onRequestCancel: (booking: BookingWithEvent) => void;
+  onRequestShare?: (booking: BookingWithEvent) => void;
+  onRequestSave?: (booking: BookingWithEvent) => void;
 }
-
-const BARCODE_WIDTHS = [2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 2, 3, 1, 2, 1, 2, 1, 3, 1, 2];
 
 export function BookingTicketCard({
   booking,
-  index,
+  index = 0,
   onRequestCancel,
+  onRequestShare,
+  onRequestSave,
 }: BookingTicketCardProps) {
   const prefersReducedMotion = useReducedMotion();
+  const isConfirmed = booking.status === 'confirmed';
+  const eventStarted = hasEventStarted(booking.eventDateTime);
+  const canCancel = isConfirmed && !eventStarted;
   const media = getEventMedia(booking.category);
 
-  const isConfirmed = booking.status === 'confirmed';
-  const isEventStarted = hasEventStarted(booking.eventDateTime);
-  const canCancel = isConfirmed && !isEventStarted;
-
-  const statusBadgeClass = isConfirmed
-    ? 'inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-300'
-    : 'inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-950/60 px-3 py-1 text-xs font-bold uppercase tracking-wider text-rose-300';
+  const statusBadgeClasses = isConfirmed
+    ? 'inline-flex items-center gap-1.5 rounded-[5px] bg-[#0D5C63] px-2.5 py-1 text-xs font-semibold text-[#FFFCF7]'
+    : 'inline-flex items-center gap-1.5 rounded-[5px] bg-[#FEF2F2] px-2.5 py-1 text-xs font-semibold text-[#991B1B]';
 
   return (
     <motion.article
       data-testid={`booking-card-${booking.id}`}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{
-        duration: 0.35,
-        delay: prefersReducedMotion ? 0 : Math.min(index * 0.06, 0.3),
-        ease: 'easeOut',
-      }}
-      className={`group relative overflow-hidden rounded-2xl border bg-[#0d0d12] shadow-xl shadow-black/40 transition-colors ${
-        isConfirmed
-          ? 'border-white/10 hover:border-orange-500/40'
-          : 'border-white/10 opacity-85'
+      transition={{ duration: 0.28, delay: Math.min(index * 0.04, 0.16), ease: 'easeOut' }}
+      className={`group overflow-hidden rounded-lg border-[1.5px] border-[#121316] bg-[#FFFCF7] text-[#121316] shadow-[4px_4px_0_#121316] transition-shadow hover:shadow-[6px_6px_0_#121316] ${
+        isConfirmed ? '' : 'opacity-90'
       }`}
     >
-      <div className="grid grid-cols-1 md:grid-cols-[220px_1fr_250px]">
-        {/* Photographic Event Strip */}
-        <div className="relative h-44 w-full overflow-hidden bg-zinc-950 md:h-auto">
+      <div className="grid grid-cols-1 lg:grid-cols-[200px_1fr_240px]">
+        {/* Event Photography Strip */}
+        <div className="relative h-44 overflow-hidden border-b-[1.5px] border-[#121316] bg-[#EFEAE0] lg:h-auto lg:min-h-[220px] lg:border-b-0 lg:border-r-[1.5px]">
           <EventImage
             src={media.imageUrl}
             alt={booking.eventName}
             fallbackGradient={media.fallbackGradient}
-            className={`h-full w-full object-cover transition-transform duration-500 ease-out ${
-              isConfirmed ? 'group-hover:scale-105' : 'grayscale opacity-60'
+            className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${
+              !isConfirmed ? 'grayscale-[55%]' : ''
             }`}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0d0d12] via-black/30 to-transparent md:bg-gradient-to-r md:from-transparent md:via-black/25 md:to-[#0d0d12]" />
-
-          <span className="absolute left-3.5 top-3.5 rounded-full border border-orange-500/40 bg-black/75 px-3 py-1 text-xs font-bold uppercase tracking-wider text-orange-300 backdrop-blur-sm">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#121316]/55 via-transparent to-transparent" />
+          <span className="absolute left-3 top-3 rounded-[5px] bg-[#FFFCF7] px-2.5 py-1 text-xs font-semibold text-[#121316]">
             {booking.category}
           </span>
         </div>
 
-        {/* Main Digital Pass Body */}
-        <div className="flex flex-col justify-between p-5 sm:p-6">
+        {/* Main Warm Paper Ticket Body */}
+        <div className="flex flex-col justify-between p-4 sm:p-6">
           <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span
-                data-testid={`booking-status-${booking.id}`}
-                className={statusBadgeClass}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    isConfirmed ? 'bg-emerald-400' : 'bg-rose-400'
-                  }`}
-                />
+            <div className="flex flex-wrap items-center gap-2">
+              <span data-testid={`booking-status-${booking.id}`} className={statusBadgeClasses}>
+                {isConfirmed ? (
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
                 {isConfirmed ? 'Confirmed' : 'Cancelled'}
               </span>
 
-              <span className="rounded-md border border-white/15 bg-black/60 px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-300">
+              <span className="rounded-[5px] border border-[#121316]/15 bg-[#F7F3EC] px-2.5 py-1 text-xs font-medium tabular-nums text-[#555861]">
                 {booking.eventCode}
               </span>
 
-              {isConfirmed && isEventStarted && (
-                <span className="rounded-full border border-zinc-500/35 bg-zinc-900 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              {isConfirmed && eventStarted && (
+                <span className="rounded-[5px] bg-[#EFEAE0] px-2.5 py-1 text-xs font-medium text-[#555861]">
                   Event Started
                 </span>
               )}
             </div>
 
-            <h2 className="font-display mt-3 text-3xl leading-none tracking-wide text-white sm:text-4xl">
+            <DisplayHeading
+              as="h2"
+              size="card"
+              className="mt-3 text-2xl break-words sm:text-[1.65rem]"
+            >
               {booking.eventName}
-            </h2>
+            </DisplayHeading>
 
-            <dl className="mt-4 grid grid-cols-1 gap-2.5 text-sm text-zinc-300 sm:grid-cols-2">
-              <div className="flex items-center gap-2.5">
-                <MapPin className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
-                <dd className="truncate">{booking.venue}</dd>
+            <dl className="mt-3.5 grid grid-cols-1 gap-2.5 text-sm text-[#555861] sm:grid-cols-2">
+              <div className="flex items-start gap-2">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                <dd className="break-words font-medium text-[#121316]/85">{booking.venue}</dd>
               </div>
-
-              <div className="flex items-center gap-2.5">
-                <Calendar className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
-                <dd>{formatEventDate(booking.eventDateTime)}</dd>
+              <div className="flex items-start gap-2">
+                <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                <dd className="text-[13px]">{formatEventDate(booking.eventDateTime)}</dd>
               </div>
-
-              <div className="flex items-center gap-2.5">
-                <Ticket className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
-                <dd>
-                  {booking.ticketCount} {booking.ticketCount === 1 ? 'Ticket' : 'Tickets'}
+              <div className="flex items-center gap-2">
+                <Ticket className="h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                <dd className="text-sm font-medium tabular-nums text-[#121316]">
+                  {booking.ticketCount} {booking.ticketCount === 1 ? 'ticket' : 'tickets'}
                 </dd>
               </div>
-
-              <div className="flex items-center gap-2.5">
-                <Clock className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
-                <dd>Booked {formatEventDate(booking.bookingDate)}</dd>
+              <div className="flex items-start gap-2">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#555861]" aria-hidden="true" />
+                <dd className="text-xs text-[#555861]">
+                  Booked {formatEventDate(booking.bookingDate)}
+                </dd>
               </div>
             </dl>
           </div>
 
-          <div className="mt-5 flex items-center gap-2 text-xs text-zinc-500">
-            <Receipt className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
-            <span className="font-mono uppercase tracking-wider">
-              Booking Summary · Present Reference at Venue
+          {/* Ticket Sharing & Souvenir Actions (Strictly Confirmed Bookings Only) */}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#121316]/12 pt-3.5">
+            {isConfirmed ? (
+              <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+                {onRequestShare && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onRequestShare(booking)}
+                    className="h-11 flex-1 px-3.5 text-xs sm:h-10 sm:flex-none"
+                  >
+                    <Share2 className="h-3.5 w-3.5 text-[#0D5C63]" aria-hidden="true" />
+                    Share Ticket
+                  </Button>
+                )}
+
+                {onRequestSave && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onRequestSave(booking)}
+                    className="h-11 flex-1 px-3.5 text-xs sm:h-10 sm:flex-none"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#0D5C63]" aria-hidden="true" />
+                    Save Ticket
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <span className="text-xs text-[#555861]">
+                Cancelled bookings cannot be shared as active tickets.
+              </span>
+            )}
+
+            <span className="text-xs text-[#555861]">
+              Digital summary &middot; Reference stub
             </span>
           </div>
         </div>
 
-        {/* Perforated Tear-Off Stub */}
-        <div className="relative flex flex-col justify-between border-t border-dashed border-white/15 bg-[#09090d] p-5 sm:p-6 md:border-l md:border-t-0">
-          {/* Ticket Notches */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -left-3 -top-3 hidden h-6 w-6 rounded-full border border-white/10 bg-[#050507] md:block"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-3 -left-3 hidden h-6 w-6 rounded-full border border-white/10 bg-[#050507] md:block"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -left-3 -top-3 block h-6 w-6 rounded-full border border-white/10 bg-[#050507] md:hidden"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-3 -top-3 block h-6 w-6 rounded-full border border-white/10 bg-[#050507] md:hidden"
-          />
-
-          <div className="space-y-4">
-            <div className="flex items-start justify-between gap-2 md:flex-col md:gap-1">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-500">
-                  Booking Reference
-                </p>
-                <p className="mt-0.5 font-mono text-base font-bold text-zinc-200">
-                  #{booking.id}
-                </p>
-              </div>
-
-              <div className="text-right md:mt-3 md:text-left">
-                <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-500">
-                  Total Paid
-                </p>
-                <p className="font-display text-3xl leading-none tracking-wide text-orange-400">
-                  ${booking.totalPrice.toFixed(2)}
-                </p>
-              </div>
+        {/* Perforated Dark Summary Stub */}
+        <div className="relative flex flex-col justify-between border-t-[1.5px] border-dashed border-[#121316] bg-[#121316] p-4 text-[#FFFCF7] sm:p-5 lg:border-l-[1.5px] lg:border-t-0">
+          <div className="flex items-start justify-between gap-4 lg:flex-col">
+            <div>
+              <p className="text-xs text-[#F7F3EC]/60">Booking Reference</p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-[#68C6CE]">#{booking.id}</p>
             </div>
 
-            {/* Purely decorative ticket-stub motif (not a scannable admission barcode) */}
-            <div aria-hidden="true" className="space-y-1">
-              <div className="flex h-7 items-stretch justify-between gap-[3px] rounded-lg border border-white/5 bg-black/50 px-3 py-1.5 opacity-45">
-                {BARCODE_WIDTHS.map((width, barIndex) => (
-                  <span
-                    key={barIndex}
-                    className="rounded-xs bg-zinc-500"
-                    style={{ width: `${width * 2}px` }}
-                  />
-                ))}
-              </div>
-              <p className="text-center font-mono text-[10px] uppercase tracking-widest text-zinc-600">
-                Decorative Stub · Non-Scannable
+            <div className="text-right lg:text-left">
+              <p className="text-xs text-[#F7F3EC]/60">Total Paid</p>
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-[#FFFCF7]">
+                {formatInr(booking.totalPrice)}
               </p>
             </div>
           </div>
 
-          <div className="mt-5">
+          <div className="mt-5 space-y-2.5">
             {canCancel ? (
-              <button
-                type="button"
+              <Button
+                variant="danger-solid"
                 onClick={() => onRequestCancel(booking)}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-sm font-bold text-rose-300 transition-colors hover:border-rose-400 hover:bg-rose-500/20 hover:text-rose-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 cursor-pointer"
+                className="h-11 w-full px-4 text-xs"
               >
-                <XCircle className="h-4 w-4" aria-hidden="true" />
+                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
                 Cancel Booking
-              </button>
+              </Button>
             ) : (
-              <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-center text-xs font-medium text-zinc-500">
-                {isConfirmed
-                  ? 'Event has already started'
-                  : 'Pass voided · Seats released'}
+              <p className="rounded-[5px] border border-[#FFFCF7]/18 bg-[#FFFCF7]/8 px-3 py-2.5 text-center text-xs text-[#F7F3EC]/70">
+                {!isConfirmed ? 'Cancelled pass' : 'Cancellation closed'}
               </p>
             )}
           </div>

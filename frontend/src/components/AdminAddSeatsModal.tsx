@@ -3,6 +3,8 @@ import { FormEvent, useRef, useState } from 'react';
 import { getErrorMessage } from '../services/api';
 import { addEventSeatsApi } from '../services/eventsApi';
 import { EventItem } from '../types/event';
+import { Button } from './Button';
+import { DisplayHeading } from './DisplayHeading';
 import { ModalDialog } from './ModalDialog';
 
 interface AdminAddSeatsModalProps {
@@ -31,11 +33,7 @@ function validateSeatsToAdd(
   return { valid: true, seats: parsed };
 }
 
-export function AdminAddSeatsModal({
-  event,
-  onClose,
-  onSuccess,
-}: AdminAddSeatsModalProps) {
+export function AdminAddSeatsModal({ event, onClose, onSuccess }: AdminAddSeatsModalProps) {
   const isSubmittingRef = useRef(false);
 
   const [seatsInput, setSeatsInput] = useState('10');
@@ -92,45 +90,52 @@ export function AdminAddSeatsModal({
       onClose={onClose}
       maxWidthClass="max-w-md"
     >
-      <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+      <div className="flex items-start justify-between gap-4 border-b border-[#121316]/12 pb-4">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange-400">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#0D5C63]">
             Seat Capacity
           </p>
-          <h2
+          <DisplayHeading
+            as="h2"
             id="admin-add-seats-modal-title"
-            className="font-display mt-1 text-3xl tracking-wider text-white"
+            size="modal"
+            highlight="Seats"
+            className="mt-1"
           >
-            Add Event Seats
-          </h2>
+            Add Event
+          </DisplayHeading>
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="icon"
           aria-label="Dismiss dialog"
           disabled={isSubmitting}
           onClick={onClose}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-zinc-300 transition-colors hover:border-orange-500/60 hover:text-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
+          className="h-11 w-11 shrink-0"
         >
           <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-5">
-        <div className="rounded-xl border border-white/10 bg-[#08080c] p-4 text-sm">
-          <p className="font-semibold text-white">{event.name}</p>
-          <p className="mt-1 text-xs text-zinc-400">
-            {event.eventCode} · Currently{' '}
-            <span className="font-semibold text-zinc-200">{event.availableSeats}</span> available
+        <div className="rounded-[5px] border-[1.5px] border-[#121316]/15 bg-[#F7F3EC] p-4 text-sm">
+          <p className="heading-card text-lg text-[#121316] break-words">{event.name}</p>
+          <p className="mt-1 text-xs text-[#555861]">
+            {event.eventCode} &middot; Currently{' '}
+            <span className="font-semibold tabular-nums text-[#121316]">
+              {event.availableSeats}
+            </span>{' '}
+            available
           </p>
         </div>
 
         {errorMessage && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
+            className="flex items-start gap-2.5 rounded-[5px] border-[1.5px] border-[#B91C1C] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#991B1B]"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         )}
@@ -138,7 +143,7 @@ export function AdminAddSeatsModal({
         <div>
           <label
             htmlFor="admin-add-seats-input"
-            className="block text-xs font-semibold uppercase tracking-wider text-zinc-400"
+            className="mb-1.5 block text-xs font-semibold text-[#121316]"
           >
             Seats to Add
           </label>
@@ -153,30 +158,31 @@ export function AdminAddSeatsModal({
               setErrorMessage('');
               setSeatsInput(e.target.value);
             }}
-            className="mt-1.5 block w-full rounded-xl border border-white/10 bg-[#07070a] px-3.5 py-2.5 text-sm font-semibold text-zinc-100 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+            className="h-11 block w-full rounded-[5px] border-[1.5px] border-[#121316]/30 bg-[#F7F3EC]/70 px-3.5 text-sm font-semibold tabular-nums text-[#121316] focus:border-[#0D5C63] focus:bg-[#FFFCF7] focus:outline-none focus:ring-2 focus:ring-[#0D5C63]/15"
           />
-          <p className="mt-2 text-xs text-zinc-400">
+          <p className="mt-2 text-xs text-[#555861]">
             Updated seat total:{' '}
-            <span className="font-bold text-orange-400">
+            <span className="font-semibold tabular-nums text-[#0D5C63]">
               {event.availableSeats + previewAdditional}
             </span>
           </p>
         </div>
 
-        <div className="flex flex-col-reverse gap-3 border-t border-white/10 pt-4 sm:flex-row sm:justify-end">
-          <button
-            type="button"
+        <div className="flex flex-col-reverse gap-2.5 border-t border-[#121316]/12 pt-4 sm:flex-row sm:justify-end">
+          <Button
+            variant="secondary"
             disabled={isSubmitting}
             onClick={onClose}
-            className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
+            className="w-full sm:w-auto"
           >
             Cancel
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="submit"
+            variant="primary"
             disabled={isSubmitting}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 py-2.5 text-sm font-bold text-black shadow-lg shadow-orange-500/25 transition-all hover:bg-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full sm:w-auto"
           >
             {isSubmitting ? (
               <>
@@ -189,7 +195,7 @@ export function AdminAddSeatsModal({
                 Add Seats
               </>
             )}
-          </button>
+          </Button>
         </div>
       </form>
     </ModalDialog>

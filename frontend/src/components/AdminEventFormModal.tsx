@@ -5,6 +5,8 @@ import { createEventApi, updateEventApi } from '../services/eventsApi';
 import { EventItem, EventPayload } from '../types/event';
 import { toDateTimeLocalValue } from '../utils/dateFormat';
 import { EVENT_CATEGORY_OPTIONS } from '../utils/eventMedia';
+import { Button } from './Button';
+import { DisplayHeading } from './DisplayHeading';
 import { ModalDialog } from './ModalDialog';
 
 interface AdminEventFormModalProps {
@@ -14,11 +16,10 @@ interface AdminEventFormModalProps {
   onSuccess: (message: string) => Promise<void> | void;
 }
 
-const FIELD_LABEL_CLASS =
-  'block text-xs font-semibold uppercase tracking-wider text-zinc-400';
+const FIELD_LABEL_CLASS = 'mb-1.5 block text-xs font-semibold text-[#121316]';
 
 const FIELD_INPUT_CLASS =
-  'mt-1.5 block w-full rounded-xl border border-white/10 bg-[#07070a] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20';
+  'h-11 block w-full rounded-[5px] border-[1.5px] border-[#121316]/30 bg-[#F7F3EC]/70 px-3.5 text-sm text-[#121316] placeholder:text-[#555861]/70 transition-colors focus:border-[#0D5C63] focus:bg-[#FFFCF7] focus:outline-none focus:ring-2 focus:ring-[#0D5C63]/15';
 
 function validateEventForm(values: {
   eventCode: string;
@@ -40,7 +41,8 @@ function validateEventForm(values: {
   if (!eventCode || !name || !venue || !category || !dateRaw || !priceRaw || !seatsRaw) {
     return {
       valid: false,
-      error: 'All event fields (code, name, venue, category, date/time, price, and seats) are required.',
+      error:
+        'All event fields (code, name, venue, category, date/time, price, and seats) are required.',
     };
   }
 
@@ -159,7 +161,6 @@ export function AdminEventFormModal({
       return;
     }
 
-    // Isolate post-mutation refresh so a refresh outage never reports a saved mutation as failed
     try {
       await onSuccess(successMessage);
     } finally {
@@ -175,38 +176,42 @@ export function AdminEventFormModal({
       isLockedRef={isSubmittingRef}
       onClose={onClose}
       maxWidthClass="max-w-2xl"
-      panelClassName="p-6 sm:p-7"
+      panelClassName="p-4 sm:p-6"
     >
-      <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+      <div className="flex items-start justify-between gap-4 border-b border-[#121316]/12 pb-4">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange-400">
-            {mode === 'create' ? 'New Listing' : `Editing #${initialEvent?.id}`}
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#0D5C63]">
+            {mode === 'create' ? 'New Listing' : `Editing Event #${initialEvent?.id}`}
           </p>
-          <h2
+          <DisplayHeading
+            as="h2"
             id="admin-event-modal-title"
-            className="font-display mt-1 text-3xl tracking-wider text-white sm:text-4xl"
+            size="modal"
+            highlight={mode === 'create' ? 'Event' : 'Details'}
+            className="mt-1"
           >
-            {mode === 'create' ? 'Create New Event' : 'Edit Event Details'}
-          </h2>
+            {mode === 'create' ? 'Create New' : 'Edit Event'}
+          </DisplayHeading>
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="icon"
           aria-label="Dismiss dialog"
           disabled={isSubmitting}
           onClick={onClose}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-zinc-300 transition-colors hover:border-orange-500/60 hover:text-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
+          className="h-11 w-11 shrink-0"
         >
           <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
 
       {errorMessage && (
         <div
           role="alert"
-          className="mt-5 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
+          className="mt-5 flex items-start gap-2.5 rounded-[5px] border-[1.5px] border-[#B91C1C] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#991B1B]"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" aria-hidden="true" />
           <span>{errorMessage}</span>
         </div>
       )}
@@ -299,7 +304,7 @@ export function AdminEventFormModal({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="admin-event-price" className={FIELD_LABEL_CLASS}>
-              Ticket Price ($)
+              Ticket Price (INR ₹)
             </label>
             <input
               id="admin-event-price"
@@ -309,7 +314,7 @@ export function AdminEventFormModal({
               value={ticketPrice}
               disabled={isSubmitting}
               onChange={(e) => setTicketPrice(e.target.value)}
-              placeholder="0.00"
+              placeholder="499.00"
               className={FIELD_INPUT_CLASS}
             />
           </div>
@@ -332,20 +337,21 @@ export function AdminEventFormModal({
           </div>
         </div>
 
-        <div className="flex flex-col-reverse gap-3 border-t border-white/10 pt-5 sm:flex-row sm:justify-end">
-          <button
-            type="button"
+        <div className="flex flex-col-reverse gap-2.5 border-t border-[#121316]/12 pt-5 sm:flex-row sm:justify-end">
+          <Button
+            variant="secondary"
             disabled={isSubmitting}
             onClick={onClose}
-            className="rounded-xl border border-white/15 bg-white/5 px-5 py-2.5 text-sm font-semibold text-zinc-200 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
+            className="w-full sm:w-auto"
           >
             Cancel
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="submit"
+            variant="primary"
             disabled={isSubmitting}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-6 py-2.5 text-sm font-bold text-black shadow-lg shadow-orange-500/25 transition-all hover:bg-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full sm:w-auto"
           >
             {isSubmitting ? (
               <>
@@ -357,7 +363,7 @@ export function AdminEventFormModal({
             ) : (
               'Save Changes'
             )}
-          </button>
+          </Button>
         </div>
       </form>
     </ModalDialog>

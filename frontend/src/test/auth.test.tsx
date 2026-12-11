@@ -113,7 +113,7 @@ describe('EventHub authentication pages and navigation', () => {
         );
       });
 
-      expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: /login/i })).toBeInTheDocument();
     });
   });
 
@@ -122,7 +122,7 @@ describe('EventHub authentication pages and navigation', () => {
       const user = userEvent.setup();
       renderAt('/login');
 
-      await user.click(screen.getByRole('button', { name: /sign in/i }));
+      await user.click(screen.getByRole('button', { name: /login/i }));
 
       expect(screen.getByText(/email is required/i)).toBeInTheDocument();
       expect(screen.getByText(/password is required/i)).toBeInTheDocument();
@@ -149,7 +149,7 @@ describe('EventHub authentication pages and navigation', () => {
 
       await user.type(screen.getByLabelText(/email/i), 'alice@example.com');
       await user.type(screen.getByLabelText(/password/i), 'Password123');
-      await user.click(screen.getByRole('button', { name: /sign in/i }));
+      await user.click(screen.getByRole('button', { name: /login/i }));
 
       await waitFor(() => {
         expect(localStorage.getItem('eventhub_token')).toBe('valid-jwt-token');
@@ -169,16 +169,16 @@ describe('EventHub authentication pages and navigation', () => {
 
       await user.type(screen.getByLabelText(/email/i), 'alice@example.com');
       await user.type(screen.getByLabelText(/password/i), 'WrongPassword');
-      await user.click(screen.getByRole('button', { name: /sign in/i }));
+      await user.click(screen.getByRole('button', { name: /login/i }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(/invalid email or password/i);
       expect(localStorage.getItem('eventhub_token')).toBeNull();
-      expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /login/i })).toBeInTheDocument();
     });
   });
 
   describe('Logout', () => {
-    it('clears the user session and redirects to login when logging out', async () => {
+    it('clears the user session and returns to the public landing page when logging out', async () => {
       const user = userEvent.setup();
       seedAuthenticatedSession({
         id: 1,
@@ -195,7 +195,9 @@ describe('EventHub authentication pages and navigation', () => {
 
       expect(localStorage.getItem('eventhub_token')).toBeNull();
       expect(localStorage.getItem('eventhub_user')).toBeNull();
-      expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByTestId('landing-page')).toBeInTheDocument();
+      });
     });
   });
 
@@ -205,7 +207,7 @@ describe('EventHub authentication pages and navigation', () => {
       async (protectedPath) => {
         renderAt(protectedPath);
 
-        expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: /login/i })).toBeInTheDocument();
       }
     );
 

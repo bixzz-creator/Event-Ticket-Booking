@@ -1,27 +1,383 @@
 @import "tailwindcss";
 
+/*
+ * EventHub Unified Design System — Source of Truth: "UPCOMING [EVENTS]"
+ *
+ * Brand Palette:
+ *   - Warm Cream Canvas:   #F7F3EC
+ *   - Paper White Surface: #FFFCF7
+ *   - Ink Black:           #121316
+ *   - Deep Teal (Primary): #0D5C63 (Hover: #09494F, Soft on dark: #68C6CE)
+ *   - Semantic States:     Success (#0D5C63), Warning (#B45309), Danger (#B91C1C)
+ *
+ * Typography (SIL OFL 1.1 via Google Fonts):
+ *   - Display & Headings:  Anton (400, heavy condensed uppercase)
+ *   - Interface & Body:    DM Sans (400, 500, 600, 700)
+ */
 @theme {
-  --font-display: "Bebas Neue", Impact, "Arial Narrow", sans-serif;
-  --font-sans: "Manrope", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-hero: "Anton", Impact, system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  --color-cream: #F7F3EC;
+  --color-cream-soft: #EFEAE0;
+  --color-paper: #FFFCF7;
+  --color-ink: #121316;
+  --color-ink-muted: #555861;
+  --color-teal: #0D5C63;
+  --color-teal-hover: #09494F;
+  --color-teal-light: #68C6CE;
+  --color-danger: #B91C1C;
+  --color-danger-hover: #991B1B;
+  --color-danger-bg: #FEF2F2;
+  --color-warning: #B45309;
+  --color-warning-bg: #FEF3C7;
+}
+
+:root {
+  --eh-bg: #F7F3EC;
+  --eh-bg-subtle: #EFEAE0;
+  --eh-surface: #FFFCF7;
+  --eh-ink: #121316;
+  --eh-ink-muted: #555861;
+  --eh-teal: #0D5C63;
+  --eh-teal-hover: #09494F;
+  --eh-teal-light: #68C6CE;
+  --eh-danger: #B91C1C;
+  --eh-danger-hover: #991B1B;
+  --eh-danger-bg: #FEF2F2;
+  --eh-warning: #B45309;
+  --eh-warning-bg: #FEF3C7;
+  --eh-border: rgba(18, 19, 22, 0.14);
+  --eh-shadow-color: #121316;
+  color-scheme: light;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #050507;
-    color: #f4f4f5;
-    color-scheme: dark;
+    background-color: var(--eh-bg);
+    color: var(--eh-ink);
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  .font-display {
-    font-family: var(--font-display);
-    letter-spacing: 0.04em;
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--eh-bg);
+    color: var(--eh-ink);
+    overflow-x: hidden;
   }
 }
 
+/* ==========================================================================
+   Unified Condensed Uppercase Display Typography (Anton)
+   ========================================================================== */
+.font-hero {
+  font-family: var(--font-hero);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 0.96;
+  text-transform: uppercase;
+}
+
+.heading-section {
+  font-family: var(--font-hero);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 0.98;
+  text-transform: uppercase;
+}
+
+.heading-card {
+  font-family: var(--font-hero);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+.heading-modal {
+  font-family: var(--font-hero);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.02;
+  text-transform: uppercase;
+}
+
+/* Approved Home Hero Display Headline — scales cleanly from 320px to 1920px+ */
+.hero-headline-display {
+  font-family: var(--font-hero);
+  font-weight: 400;
+  font-size: clamp(2.65rem, 9.5vw, 8.5rem);
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+
+/* Auth Split-Screen Hero Headline — scales cleanly from 320px to 1920px+ */
+.auth-headline-display {
+  font-family: var(--font-hero);
+  font-weight: 400;
+  font-size: clamp(2.4rem, 8.5vw, 5.5rem);
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+
+/* Exact Rectangular Deep-Teal Highlight from Approved "UPCOMING [EVENTS]" Reference */
+.headline-highlight-teal {
+  display: inline-block;
+  background-color: var(--eh-teal);
+  color: var(--eh-surface);
+  border-radius: 0;
+  padding: 0.03em 0.18em 0.05em;
+  line-height: 0.95;
+}
+
+/* ==========================================================================
+   Unified Neo-Brutalist Card & Panel Surfaces
+   ========================================================================== */
+.surface-card {
+  background-color: var(--eh-surface);
+  border: 1.5px solid var(--eh-ink);
+  border-radius: 8px;
+  box-shadow: 4px 4px 0 var(--eh-shadow-color);
+}
+
+.surface-card-lg {
+  background-color: var(--eh-surface);
+  border: 1.5px solid var(--eh-ink);
+  border-radius: 8px;
+  box-shadow: 5px 5px 0 var(--eh-shadow-color);
+}
+
+/* ==========================================================================
+   Unified Tactile Button System
+   Rectangular geometry, 5px border radius, 1.5px solid black border,
+   4px 4px solid black offset shadow, DM Sans 600, and physical press animation.
+   ========================================================================== */
+.btn-eh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  border-radius: 5px;
+  border: 1.5px solid var(--eh-ink);
+  box-shadow: 4px 4px 0 var(--eh-shadow-color);
+  transform: translate(0, 0);
+  transition:
+    transform 110ms ease,
+    box-shadow 110ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.btn-eh:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 var(--eh-shadow-color);
+}
+
+.btn-eh:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 var(--eh-shadow-color);
+}
+
+.btn-eh:focus-visible {
+  outline: 2px solid var(--eh-teal);
+  outline-offset: 2px;
+}
+
+.btn-eh:disabled {
+  opacity: 0.5;
+  box-shadow: 2px 2px 0 rgba(18, 19, 22, 0.35);
+  transform: none;
+  cursor: not-allowed;
+}
+
+/* Compact variant for navbar, table & secondary icon controls */
+.btn-eh-sm {
+  box-shadow: 2.5px 2.5px 0 var(--eh-shadow-color);
+}
+
+.btn-eh-sm:hover:not(:disabled) {
+  transform: translate(-0.5px, -0.5px);
+  box-shadow: 3px 3px 0 var(--eh-shadow-color);
+}
+
+.btn-eh-sm:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0.5px 0.5px 0 var(--eh-shadow-color);
+}
+
+/* Semantic & Brand Button Color Variants */
+.btn-eh-paper {
+  background-color: var(--eh-surface);
+  color: var(--eh-ink);
+}
+
+.btn-eh-paper:hover:not(:disabled) {
+  background-color: var(--eh-bg-subtle);
+}
+
+/* Primary Interactive Accent: Solid Deep Teal */
+.btn-eh-primary,
+.btn-eh-teal {
+  background-color: var(--eh-teal);
+  color: var(--eh-surface);
+}
+
+.btn-eh-primary:hover:not(:disabled),
+.btn-eh-teal:hover:not(:disabled) {
+  background-color: var(--eh-teal-hover);
+}
+
+/* Destructive / Danger Variants (Cancel, Delete) */
+.btn-eh-danger {
+  background-color: var(--eh-danger-bg);
+  color: var(--eh-danger-hover);
+}
+
+.btn-eh-danger:hover:not(:disabled) {
+  background-color: var(--eh-danger);
+  color: #FFFFFF;
+}
+
+.btn-eh-danger-solid {
+  background-color: var(--eh-danger);
+  color: #FFFFFF;
+}
+
+.btn-eh-danger-solid:hover:not(:disabled) {
+  background-color: var(--eh-danger-hover);
+}
+
+/* High-contrast Paper Button on Dark Photography / Dark Surfaces */
+.btn-eh-on-dark {
+  background-color: var(--eh-surface);
+  color: var(--eh-ink);
+  border: 1.5px solid var(--eh-ink);
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.btn-eh-on-dark:hover:not(:disabled) {
+  background-color: var(--eh-bg-subtle);
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #000000;
+}
+
+.btn-eh-on-dark:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 #000000;
+}
+
+.btn-eh-on-dark:focus-visible {
+  outline: 2px solid var(--eh-surface);
+  outline-offset: 2px;
+}
+
+.btn-eh-on-dark.btn-eh-sm {
+  box-shadow: 2.5px 2.5px 0 #000000;
+}
+
+.btn-eh-on-dark.btn-eh-sm:hover:not(:disabled) {
+  transform: translate(-0.5px, -0.5px);
+  box-shadow: 3px 3px 0 #000000;
+}
+
+.btn-eh-on-dark.btn-eh-sm:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0.5px 0.5px 0 #000000;
+}
+
+/* ==========================================================================
+   Full-Width Seamless Right-to-Left Typography Marquee
+   Two identical sibling groups translate from 0% to -50% for a continuous
+   GPU-composited infinite loop with zero jumps or blank gaps.
+   ========================================================================== */
+@keyframes eh-category-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.category-marquee-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: eh-category-marquee 20s linear infinite;
+}
+
+.category-marquee-group {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: clamp(0.5rem, 1vw, 0.875rem);
+  padding-right: clamp(0.5rem, 1vw, 0.875rem);
+}
+
+/* Compact Anton marquee type — mobile 22–26px, tablet 28–34px, desktop 38–44px */
+.category-marquee-word {
+  font-family: var(--font-hero);
+  font-weight: 400;
+  font-size: clamp(1.375rem, 5.6vw, 1.625rem);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .category-marquee-word {
+    font-size: clamp(1.75rem, 3.6vw, 2.125rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .category-marquee-word {
+    font-size: clamp(2.375rem, 2.75vw, 2.75rem);
+  }
+}
+
+.category-marquee:hover .category-marquee-track,
+.category-marquee[data-paused="true"] .category-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
+  .category-marquee-viewport {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .category-marquee-track {
+    animation: none;
+    transform: none;
+  }
+
+  .category-marquee-duplicate {
+    display: none;
+  }
+
+  .btn-eh,
+  .btn-eh:hover:not(:disabled),
+  .btn-eh:active:not(:disabled),
+  .btn-eh-sm:hover:not(:disabled),
+  .btn-eh-sm:active:not(:disabled),
+  .btn-eh-on-dark:hover:not(:disabled),
+  .btn-eh-on-dark:active:not(:disabled) {
+    transform: none;
+    transition: background-color 150ms ease, color 150ms ease;
   }
 }

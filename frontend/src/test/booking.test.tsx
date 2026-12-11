@@ -113,7 +113,7 @@ describe('EventHub Ticket Booking Modal Flow', () => {
 
     const quantityInput = within(dialog).getByLabelText(/ticket quantity/i);
     expect(quantityInput).toHaveValue(1);
-    expect(within(dialog).getByTestId('booking-total-price')).toHaveTextContent('$75.00');
+    expect(within(dialog).getByTestId('booking-total-price')).toHaveTextContent('₹75.00');
   });
 
   it('lets users increase and decrease ticket quantity and automatically updates the total price', async () => {
@@ -127,20 +127,20 @@ describe('EventHub Ticket Booking Modal Flow', () => {
     const totalPrice = within(dialog).getByTestId('booking-total-price');
 
     expect(decreaseBtn).toBeDisabled();
-    expect(totalPrice).toHaveTextContent('$75.00');
+    expect(totalPrice).toHaveTextContent('₹75.00');
 
     await user.click(increaseBtn);
     expect(quantityInput).toHaveValue(2);
-    expect(totalPrice).toHaveTextContent('$150.00');
+    expect(totalPrice).toHaveTextContent('₹150.00');
     expect(decreaseBtn).toBeEnabled();
 
     await user.click(increaseBtn);
     expect(quantityInput).toHaveValue(3);
-    expect(totalPrice).toHaveTextContent('$225.00');
+    expect(totalPrice).toHaveTextContent('₹225.00');
 
     await user.click(decreaseBtn);
     expect(quantityInput).toHaveValue(2);
-    expect(totalPrice).toHaveTextContent('$150.00');
+    expect(totalPrice).toHaveTextContent('₹150.00');
   });
 
   it('validates that ticket quantity is a positive whole number and cannot exceed available seats', async () => {
@@ -379,5 +379,53 @@ describe('EventHub Ticket Booking Modal Flow', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders a compact confirmation panel with YOU\'RE IN!, ticket stub, side-by-side share/save, and dismiss control', async () => {
+    const user = userEvent.setup();
+    fetchMock
+      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+      .mockResolvedValueOnce(
+        createJsonResponse(
+          {
+            booking: {
+              id: 555,
+              userId: 1,
+              eventId: 1,
+              ticketCount: 1,
+              totalPrice: 75,
+              bookingDate: '2027-01-10T10:00:00.000Z',
+              status: 'confirmed',
+            },
+          },
+          201
+        )
+      )
+      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+
+    const dialog = await openBookingModalForFirstEvent(user);
+    await user.click(within(dialog).getByRole('button', { name: /confirm booking/i }));
+
+    const confirmation = await screen.findByTestId('booking-confirmation-panel');
+    expect(
+      within(confirmation).getByRole('heading', { name: /you're in!/i })
+    ).toBeInTheDocument();
+    expect(within(confirmation).getByText(/booking confirmed/i)).toBeInTheDocument();
+
+    const ticket = within(confirmation).getByTestId('confirmed-ticket-reveal');
+    expect(ticket).toHaveTextContent('#555');
+    expect(ticket).toHaveTextContent(/Neon Skyline Concert/i);
+    expect(ticket).toHaveTextContent(/Grand Arena/i);
+    expect(ticket).toHaveTextContent(/₹75\.00/);
+
+    const shareRow = within(confirmation).getByTestId('booking-confirmation-share-row');
+    expect(shareRow.className).toMatch(/grid-cols-2/);
+    expect(within(shareRow).getByRole('button', { name: /share ticket/i })).toBeInTheDocument();
+    expect(within(shareRow).getByRole('button', { name: /save ticket/i })).toBeInTheDocument();
+
+    expect(
+      within(confirmation).getByRole('button', { name: /view my bookings/i })
+    ).toBeInTheDocument();
+    expect(within(confirmation).getByRole('button', { name: /dismiss dialog/i })).toBeInTheDocument();
   });
 });

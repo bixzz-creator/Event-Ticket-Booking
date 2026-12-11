@@ -1,11 +1,16 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, CalendarX2, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { BookingModal } from '../components/BookingModal';
+import { Button } from '../components/Button';
+import { DisplayHeading } from '../components/DisplayHeading';
 import { EventCard } from '../components/EventCard';
 import { EventFilters } from '../components/EventFilters';
 import { EventSkeletonGrid } from '../components/EventSkeletonGrid';
 import { HeroSlider } from '../components/HeroSlider';
+import { ToastNotification } from '../components/ToastNotification';
+import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../services/api';
 import { getUpcomingEventsApi, searchEventsApi } from '../services/eventsApi';
 import { EventItem, EventSearchQuery, EventsResponse } from '../types/event';
@@ -19,6 +24,10 @@ const EMPTY_FILTERS: EventSearchQuery = {
   minPrice: '',
   maxPrice: '',
 };
+
+interface EventsLocationState {
+  justLoggedIn?: boolean;
+}
 
 function hasAnyFilterValue(query: EventSearchQuery): boolean {
   return Object.values(query).some((value) => Boolean(value?.trim()));
@@ -46,6 +55,10 @@ function validateFilterRanges(query: EventSearchQuery): string | null {
 
 export function EventsPage() {
   const prefersReducedMotion = useReducedMotion();
+  const { user } = useAuth();
+  const location = useLocation();
+  const locationState = (location.state ?? null) as EventsLocationState | null;
+
   const eventsSectionRef = useRef<HTMLDivElement | null>(null);
   const requestIdRef = useRef(0);
   const appliedFiltersRef = useRef<EventSearchQuery | null>(null);
@@ -55,6 +68,11 @@ export function EventsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
+  const [welcomeToast, setWelcomeToast] = useState<string | null>(() =>
+    locationState?.justLoggedIn && user?.name
+      ? `Welcome back, ${user.name}. Ready for your next live event?`
+      : null
+  );
 
   const runEventsRequest = useCallback(
     async (
@@ -102,21 +120,31 @@ export function EventsPage() {
     };
   }, [loadUpcomingEvents]);
 
-  async function handleApplyFilters() {
-    const rangeError = validateFilterRanges(filters);
+  async function applyQuery(nextQuery: EventSearchQuery) {
+    const rangeError = validateFilterRanges(nextQuery);
     if (rangeError) {
       setErrorMessage(rangeError);
       return;
     }
 
-    const active = hasAnyFilterValue(filters);
-    const snapshot = active ? { ...filters } : null;
+    const active = hasAnyFilterValue(nextQuery);
+    const snapshot = active ? { ...nextQuery } : null;
     appliedFiltersRef.current = snapshot;
 
     await runEventsRequest(
       () => (snapshot ? searchEventsApi(snapshot) : getUpcomingEventsApi()),
       'Failed to search events.'
     );
+  }
+
+  async function handleApplyFilters() {
+    await applyQuery(filters);
+  }
+
+  async function handleQuickCategory(category: string) {
+    const nextFilters = { ...filters, category };
+    setFilters(nextFilters);
+    await applyQuery(nextFilters);
   }
 
   async function handleClearFilters() {
@@ -147,45 +175,46 @@ export function EventsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#050507] text-zinc-100">
+    <main className="min-h-screen bg-[#F7F3EC] text-[#121316]">
+      <ToastNotification
+        message={welcomeToast}
+        onDismiss={() => setWelcomeToast(null)}
+        durationMs={4500}
+      />
+
       <HeroSlider onExploreClick={scrollToEvents} />
 
       <div
         ref={eventsSectionRef}
-        className="mx-auto max-w-7xl space-y-10 px-4 py-12 sm:px-6 lg:px-8"
+        className="mx-auto max-w-7xl space-y-10 px-4 py-10 sm:px-6 sm:py-12 lg:px-8"
       >
-        <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, ease: 'easeOut' }}
-        >
-          <EventFilters
-            filters={filters}
-            onChange={setFilters}
-            onApply={handleApplyFilters}
-            onClear={handleClearFilters}
-            isLoading={isLoading}
-          />
-        </motion.div>
+        <EventFilters
+          filters={filters}
+          onChange={setFilters}
+          onApply={handleApplyFilters}
+          onClear={handleClearFilters}
+          onQuickCategory={handleQuickCategory}
+          isLoading={isLoading}
+        />
 
         <section aria-labelledby="upcoming-events-heading" className="space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-4">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#121316]/12 pb-4">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange-400">
-                Live Lineup
-              </p>
-              <h1
+              <p className="text-xs font-semibold text-[#0D5C63]">Curated Lineup</p>
+              <DisplayHeading
+                as="h1"
                 id="upcoming-events-heading"
-                className="font-display mt-1 text-4xl tracking-wider text-white sm:text-5xl"
+                size="page"
+                highlight="Events"
+                className="mt-1"
               >
-                Upcoming Events
-              </h1>
+                Upcoming
+              </DisplayHeading>
             </div>
 
             {!isLoading && !errorMessage && (
-              <p className="text-sm font-medium text-zinc-400">
-                Showing <span className="font-bold text-white">{events.length}</span>{' '}
-                {events.length === 1 ? 'event' : 'events'}
+              <p className="rounded-[5px] border-[1.5px] border-[#121316]/20 bg-[#FFFCF7] px-3.5 py-1.5 text-xs font-semibold tabular-nums text-[#555861]">
+                {events.length} {events.length === 1 ? 'event' : 'events'} available
               </p>
             )}
           </div>
@@ -195,39 +224,48 @@ export function EventsPage() {
           ) : errorMessage ? (
             <div
               role="alert"
-              className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-500/30 bg-rose-950/30 p-6 text-rose-200 sm:flex-row sm:items-center"
+              className="surface-card flex flex-col items-start justify-between gap-4 p-5 text-[#121316] sm:flex-row sm:items-center sm:p-6"
             >
               <div className="flex items-start gap-3">
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" aria-hidden="true" />
+                <AlertCircle
+                  className="mt-0.5 h-5 w-5 shrink-0 text-[#B91C1C]"
+                  aria-hidden="true"
+                />
                 <div>
-                  <p className="font-semibold text-rose-100">Unable to load events</p>
-                  <p className="mt-1 text-sm text-rose-300">{errorMessage}</p>
+                  <p className="font-semibold text-[#121316]">Unable to load events</p>
+                  <p className="mt-1 text-sm text-[#555861]">{errorMessage}</p>
                 </div>
               </div>
 
-              <button
-                type="button"
+              <Button
+                variant="primary"
                 onClick={appliedFiltersRef.current ? handleApplyFilters : loadUpcomingEvents}
-                className="inline-flex items-center gap-2 rounded-xl border border-rose-400/30 bg-rose-500/20 px-4 py-2 text-sm font-semibold text-rose-100 transition-colors hover:bg-rose-500/30 cursor-pointer"
+                className="shrink-0"
               >
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />
                 Try Again
-              </button>
+              </Button>
             </div>
           ) : events.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#0c0c11] px-6 py-16 text-center">
-              <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-orange-500/30 bg-orange-500/10 text-orange-400">
-                <CalendarX2 className="h-7 w-7" aria-hidden="true" />
+            <motion.div
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25 }}
+              className="surface-card flex flex-col items-center justify-center px-5 py-14 text-center sm:px-6 sm:py-16"
+            >
+              <div className="inline-flex h-12 w-12 items-center justify-center rounded-[5px] border-[1.5px] border-[#121316] bg-[#0D5C63] text-[#FFFCF7]">
+                <CalendarX2 className="h-6 w-6" aria-hidden="true" />
               </div>
-              <h2 className="font-display mt-5 text-3xl tracking-wider text-white">
-                No Upcoming Events Found
-              </h2>
-              <p className="mt-2 max-w-md text-sm text-zinc-400">
-                Try adjusting or clearing your search filters to explore all live concerts, summits, and shows.
+              <DisplayHeading as="h2" size="section" highlight="Found" className="mt-4">
+                No Upcoming Events
+              </DisplayHeading>
+              <p className="mt-2 max-w-md text-sm text-[#555861]">
+                Try adjusting or clearing your search filters to explore concerts, comedy, theater,
+                sports, and more.
               </p>
-            </div>
+            </motion.div>
           ) : (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
               {events.map((event, index) => (
                 <EventCard
                   key={event.id}

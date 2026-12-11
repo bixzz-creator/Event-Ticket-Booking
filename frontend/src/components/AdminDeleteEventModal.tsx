@@ -4,6 +4,8 @@ import { getErrorMessage } from '../services/api';
 import { deleteEventApi } from '../services/eventsApi';
 import { EventItem } from '../types/event';
 import { formatEventDate } from '../utils/dateFormat';
+import { Button } from './Button';
+import { DisplayHeading } from './DisplayHeading';
 import { ModalDialog } from './ModalDialog';
 
 interface AdminDeleteEventModalProps {
@@ -58,46 +60,50 @@ export function AdminDeleteEventModal({
       onClose={onClose}
       maxWidthClass="max-w-lg"
     >
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        size="icon"
         aria-label="Dismiss dialog"
         disabled={isSubmitting}
         onClick={onClose}
-        className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-zinc-300 transition-colors hover:border-orange-500/60 hover:text-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
+        className="absolute right-3.5 top-3.5 h-11 w-11 sm:right-4 sm:top-4"
       >
         <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      </Button>
 
       <div className="space-y-5">
-        <div className="flex items-start gap-3.5 pr-8">
-          <div className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/15 text-rose-400">
-            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+        <div className="flex items-start gap-3.5 pr-12">
+          <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[5px] border-[1.5px] border-[#121316] bg-[#FEF2F2] text-[#B91C1C]">
+            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
           </div>
 
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-rose-400">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#B91C1C]">
               Permanent Action
             </p>
-            <h2
+            <DisplayHeading
+              as="h2"
               id="admin-delete-modal-title"
-              className="font-display mt-1 text-3xl tracking-wider text-white"
+              size="modal"
+              highlight="Event?"
+              className="mt-1"
             >
-              Delete Event?
-            </h2>
+              Delete
+            </DisplayHeading>
           </div>
         </div>
 
-        <div className="rounded-xl border border-white/10 bg-[#08080c] p-4 text-sm text-zinc-300">
-          <p className="font-semibold text-white">{event.name}</p>
-          <p className="mt-1 text-xs text-zinc-400">
-            {event.eventCode} · {event.venue} · {event.category}
+        <div className="rounded-[5px] border-[1.5px] border-[#121316]/15 bg-[#F7F3EC] p-4 text-sm text-[#121316]/80">
+          <p className="heading-card text-lg text-[#121316] break-words">{event.name}</p>
+          <p className="mt-1 text-xs text-[#555861]">
+            {event.eventCode} &middot; {event.venue} &middot; {event.category}
           </p>
-          <p className="mt-1 text-xs text-zinc-400">
-            {formatEventDate(event.eventDateTime)} · {event.availableSeats} seats available
+          <p className="mt-1 text-xs text-[#555861]">
+            {formatEventDate(event.eventDateTime)} &middot; {event.availableSeats} seats available
           </p>
         </div>
 
-        <p className="text-sm text-zinc-400">
+        <p className="text-sm text-[#555861]">
           This permanently removes the event listing. Events with existing customer bookings are
           protected and cannot be deleted.
         </p>
@@ -105,28 +111,28 @@ export function AdminDeleteEventModal({
         {errorMessage && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
+            className="flex items-start gap-2.5 rounded-[5px] border-[1.5px] border-[#B91C1C] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#991B1B]"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         )}
 
-        <div className="flex flex-col-reverse gap-3 border-t border-white/10 pt-4 sm:flex-row sm:justify-end">
-          <button
-            type="button"
+        <div className="flex flex-col-reverse gap-2.5 border-t border-[#121316]/12 pt-4 sm:flex-row sm:justify-end">
+          <Button
+            variant="secondary"
             disabled={isSubmitting}
             onClick={onClose}
-            className="rounded-xl border border-white/15 bg-white/5 px-5 py-2.5 text-sm font-semibold text-zinc-200 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-50 cursor-pointer"
+            className="w-full sm:w-auto"
           >
             Keep Event
-          </button>
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            variant="danger-solid"
             disabled={isSubmitting}
             onClick={handleConfirmDelete}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-500 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-rose-500/25 transition-colors hover:bg-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full sm:w-auto"
           >
             {isSubmitting ? (
               <>
@@ -136,7 +142,7 @@ export function AdminDeleteEventModal({
             ) : (
               'Confirm Delete'
             )}
-          </button>
+          </Button>
         </div>
       </div>
     </ModalDialog>

@@ -1,42 +1,31 @@
 export function BookingSkeletonList() {
   return (
-    <section aria-live="polite">
-      <div
-        role="status"
-        className="mb-6 flex items-center gap-3 text-sm font-medium text-zinc-400"
-      >
-        <span className="h-2.5 w-2.5 rounded-full bg-orange-500 animate-pulse" />
+    <div
+      role="status"
+      aria-live="polite"
+      className="space-y-5"
+      data-testid="bookings-loading-skeleton"
+    >
+      <div className="flex items-center gap-2.5 text-sm font-medium text-[#0D5C63]">
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#0D5C63]" />
         <span>Loading bookings...</span>
       </div>
 
-      <div className="space-y-5">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <div
-            key={index}
-            className="grid grid-cols-1 overflow-hidden rounded-2xl border border-white/10 bg-[#0d0d12] animate-pulse md:grid-cols-[220px_1fr_240px]"
-          >
-            <div className="h-40 bg-zinc-900 md:h-auto" />
-            <div className="space-y-4 p-6">
-              <div className="flex items-center gap-3">
-                <div className="h-6 w-24 rounded-full bg-zinc-800" />
-                <div className="h-5 w-24 rounded bg-zinc-800" />
-              </div>
-              <div className="h-8 w-2/3 rounded bg-zinc-800" />
-              <div className="grid grid-cols-2 gap-3">
-                <div className="h-4 w-3/4 rounded bg-zinc-800/80" />
-                <div className="h-4 w-2/3 rounded bg-zinc-800/80" />
-              </div>
+      {[1, 2, 3].map((item) => (
+        <div
+          key={item}
+          className="animate-pulse overflow-hidden rounded-lg border-[1.5px] border-[#121316]/20 bg-[#FFFCF7] p-6 shadow-[4px_4px_0_rgba(18,19,22,0.12)]"
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-3">
+              <div className="h-5 w-28 rounded-[5px] bg-[#EDE6DA]" />
+              <div className="h-6 w-64 rounded-[5px] bg-[#EDE6DA]" />
+              <div className="h-4 w-48 rounded-[5px] bg-[#F1EBE0]" />
             </div>
-            <div className="flex flex-col justify-between border-t border-dashed border-white/10 p-6 md:border-l md:border-t-0">
-              <div className="space-y-2">
-                <div className="h-4 w-20 rounded bg-zinc-800" />
-                <div className="h-7 w-28 rounded bg-zinc-800" />
-              </div>
-              <div className="mt-4 h-10 w-full rounded-xl bg-zinc-800" />
-            </div>
+            <div className="h-10 w-36 rounded-[5px] bg-[#EDE6DA]" />
           </div>
-        ))}
-      </div>
-    </section>
+        </div>
+      ))}
+    </div>
   );
 }
