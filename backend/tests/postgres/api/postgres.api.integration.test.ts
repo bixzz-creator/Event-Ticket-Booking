@@ -1,6 +1,5 @@
 import request from 'supertest';
 import { createPostgresApp } from '../../../src/db/postgres/createPostgresApp';
-import { PostgresNotImplementedError } from '../../../src/db/postgres/errors';
 import {
   assertPostgresApiMode,
   getConfiguredDatabaseDriver,
@@ -78,27 +77,56 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
       process.env.DATABASE_DRIVER = 'postgres';
       delete process.env.DB_PATH;
 
-      expect(() => getConfiguredDatabaseDriver()).toThrow(PostgresNotImplementedError);
-      expect(() => getConfiguredDatabaseDriver()).toThrow(/database driver selection/);
+      expect(getConfiguredDatabaseDriver()).toBe('postgres');
     });
 
     it('asserts PostgreSQL API mode and refuses silent SQLite fallback', () => {
       process.env.DATABASE_DRIVER = 'postgres';
       process.env.DB_PATH = ':memory:';
 
-      expect(() => assertPostgresApiMode()).toThrow(PostgresNotImplementedError);
-      expect(() => createPostgresApp()).toThrow(PostgresNotImplementedError);
-      expect(() => createPostgresApp()).toThrow(/Express API integration/);
+      // DB_PATH may be present, but Postgres mode must still resolve TEST_DATABASE_URL.
+      expect(() => assertPostgresApiMode()).not.toThrow();
+      expect(() => createPostgresApp(getTestPool())).not.toThrow();
     });
 
     it('builds a PostgreSQL-backed Express app for isolated eventhub_test', () => {
-      expect(() => createPostgresApp()).toThrow(PostgresNotImplementedError);
+      const app = createPostgresApp(getTestPool());
+      expect(app).toBeTruthy();
+    });
+
+    it('fails safely when PostgreSQL configuration is missing', () => {
+      const previousDriver = process.env.DATABASE_DRIVER;
+      const previousTestUrl = process.env.TEST_DATABASE_URL;
+      const previousDatabaseUrl = process.env.DATABASE_URL;
+
+      process.env.DATABASE_DRIVER = 'postgres';
+      delete process.env.TEST_DATABASE_URL;
+      delete process.env.DATABASE_URL;
+      process.env.DB_PATH = ':memory:';
+
+      expect(() => assertPostgresApiMode()).toThrow(/TEST_DATABASE_URL or DATABASE_URL/);
+
+      if (previousDriver === undefined) {
+        delete process.env.DATABASE_DRIVER;
+      } else {
+        process.env.DATABASE_DRIVER = previousDriver;
+      }
+      if (previousTestUrl === undefined) {
+        delete process.env.TEST_DATABASE_URL;
+      } else {
+        process.env.TEST_DATABASE_URL = previousTestUrl;
+      }
+      if (previousDatabaseUrl === undefined) {
+        delete process.env.DATABASE_URL;
+      } else {
+        process.env.DATABASE_URL = previousDatabaseUrl;
+      }
     });
   });
 
   describe('Auth API', () => {
     it('registers and logs in a user with JWT auth', async () => {
-      const app = createPostgresApp();
+      const app = createPostgresApp(getTestPool());
 
       const registerRes = await request(app).post('/api/auth/register').send({
         name: 'Alice Johnson',
@@ -126,8 +154,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     });
 
     it('rejects duplicate registration emails case-insensitively', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
 
       await createAuthUser(app, pool, { name: 'Alice', email: 'alice@example.com' });
 
@@ -141,7 +169,7 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     });
 
     it('rejects invalid registration and login payloads', async () => {
-      const app = createPostgresApp();
+      const app = createPostgresApp(getTestPool());
 
       const badRegister = await request(app).post('/api/auth/register').send({
         name: 'A',
@@ -160,8 +188,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
 
   describe('Admin authorization and event CRUD', () => {
     it('requires JWT for event routes and admin role for mutations', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
 
       const unauth = await request(app).get('/api/events');
       expect(unauth.status).toBe(401);
@@ -215,8 +243,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     });
 
     it('rejects duplicate event codes and invalid event input', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
       const admin = await createAuthUser(app, pool, {
         name: 'Admin',
         email: 'admin@example.com',
@@ -239,8 +267,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     });
 
     it('adds seats through the admin add-seats endpoint', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
       const admin = await createAuthUser(app, pool, {
         name: 'Admin',
         email: 'admin@example.com',
@@ -260,8 +288,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
 
   describe('Event search and filters', () => {
     it('supports name, venue, category, date and price filters', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
       const admin = await createAuthUser(app, pool, {
         name: 'Admin',
         email: 'admin@example.com',
@@ -334,8 +362,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
 
   describe('Bookings API', () => {
     it('books tickets with two-decimal total_price precision', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
       const admin = await createAuthUser(app, pool, {
         name: 'Admin',
         email: 'admin@example.com',
@@ -359,8 +387,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     });
 
     it('lists my bookings and cancels exactly once', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
       const admin = await createAuthUser(app, pool, {
         name: 'Admin',
         email: 'admin@example.com',
@@ -404,8 +432,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     });
 
     it('prevents overselling under concurrent booking pressure', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
       const admin = await createAuthUser(app, pool, {
         name: 'Admin',
         email: 'admin@example.com',
@@ -439,8 +467,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     });
 
     it('keeps seats unchanged when a booking request must fail (transactional integrity)', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
       const admin = await createAuthUser(app, pool, {
         name: 'Admin',
         email: 'admin@example.com',
@@ -473,8 +501,8 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     });
 
     it('rejects deleting an event that still has bookings', async () => {
-      const app = createPostgresApp();
       const pool = getTestPool();
+      const app = createPostgresApp(pool);
       const admin = await createAuthUser(app, pool, {
         name: 'Admin',
         email: 'admin@example.com',

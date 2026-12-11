@@ -40,6 +40,22 @@ interface BookingRow {
   status: BookingStatus;
 }
 
+export interface BookingWithEventRecord extends BookingRecord {
+  eventCode: string;
+  eventName: string;
+  venue: string;
+  category: string;
+  eventDateTime: string;
+}
+
+interface BookingWithEventRow extends BookingRow {
+  event_code: string;
+  event_name: string;
+  venue: string;
+  category: string;
+  event_date_time: string;
+}
+
 function mapBooking(row: BookingRow): BookingRecord {
   return {
     id: row.id,
@@ -50,6 +66,30 @@ function mapBooking(row: BookingRow): BookingRecord {
     bookingDate: row.booking_date,
     status: row.status,
   };
+}
+
+export async function listBookingsByUserId(
+  db: PostgresExecutor,
+  userId: number
+): Promise<BookingWithEventRecord[]> {
+  const result = await db.query<BookingWithEventRow>(
+    `SELECT b.id, b.user_id, b.event_id, b.ticket_count, b.total_price, b.booking_date, b.status,
+            e.event_code, e.name AS event_name, e.venue, e.category, e.event_date_time
+     FROM bookings b
+     JOIN events e ON e.id = b.event_id
+     WHERE b.user_id = $1
+     ORDER BY b.booking_date DESC, b.id DESC`,
+    [userId]
+  );
+
+  return result.rows.map((row) => ({
+    ...mapBooking(row),
+    eventCode: String(row.event_code),
+    eventName: row.event_name,
+    venue: row.venue,
+    category: row.category,
+    eventDateTime: row.event_date_time,
+  }));
 }
 
 /**

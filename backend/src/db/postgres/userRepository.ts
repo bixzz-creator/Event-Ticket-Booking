@@ -9,14 +9,19 @@ export interface PublicUser {
   role: UserRole;
 }
 
+export interface UserRecord extends PublicUser {
+  password_hash: string;
+}
+
 interface UserRow {
   id: number;
   name: string;
   email: string;
   role: UserRole;
+  password_hash?: string;
 }
 
-function mapUser(row: UserRow): PublicUser {
+function mapPublicUser(row: UserRow): PublicUser {
   return {
     id: row.id,
     name: row.name,
@@ -36,7 +41,7 @@ export async function createUser(
     [input.name, input.email, input.passwordHash]
   );
 
-  return mapUser(result.rows[0]);
+  return mapPublicUser(result.rows[0]);
 }
 
 export async function findUserByEmail(
@@ -51,5 +56,42 @@ export async function findUserByEmail(
   );
 
   const row = result.rows[0];
-  return row ? mapUser(row) : undefined;
+  return row ? mapPublicUser(row) : undefined;
+}
+
+export async function findUserByEmailWithPassword(
+  db: PostgresExecutor,
+  email: string
+): Promise<UserRecord | undefined> {
+  const result = await db.query<UserRow>(
+    `SELECT id, name, email, role, password_hash
+     FROM users
+     WHERE email = $1`,
+    [email]
+  );
+
+  const row = result.rows[0];
+  if (!row || typeof row.password_hash !== 'string') {
+    return undefined;
+  }
+
+  return {
+    ...mapPublicUser(row),
+    password_hash: row.password_hash,
+  };
+}
+
+export async function findUserById(
+  db: PostgresExecutor,
+  id: number
+): Promise<PublicUser | undefined> {
+  const result = await db.query<UserRow>(
+    `SELECT id, name, email, role
+     FROM users
+     WHERE id = $1`,
+    [id]
+  );
+
+  const row = result.rows[0];
+  return row ? mapPublicUser(row) : undefined;
 }

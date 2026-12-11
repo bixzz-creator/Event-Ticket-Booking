@@ -1,10 +1,734 @@
-import type { Express } from 'express';
-import { PostgresNotImplementedError } from './errors';
+import cors from 'cors';
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
+import type { Pool } from 'pg';
+import { createPostgresPool } from './client';
+import {
+  cancelBookingAtomic,
+  createBookingAtomic,
+  listBookingsByUserId,
+} from './bookingRepository';
+import {
+  addEventSeats,
+  createEvent,
+  deleteEvent,
+  type EventInput,
+  type EventSearchFilters,
+  findEventByCode,
+  findEventById,
+  listUpcomingEvents,
+  searchUpcomingEvents,
+  updateEvent,
+} from './eventRepository';
+import { isForeignKeyConstraintError, isUniqueConstraintError } from './pgErrors';
+import {
+  assertPostgresApiMode,
+  resolvePostgresApiConnectionString,
+} from './runtime';
+import {
+  createUser,
+  findUserByEmail,
+  findUserByEmailWithPassword,
+  findUserById,
+  type PublicUser,
+} from './userRepository';
+import bcrypt from 'bcrypt';
+import { signAuthToken, verifyAuthToken } from '../../utils/jwt';
+import { parsePositiveId } from '../../utils/params';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD_LENGTH = 8;
+const BCRYPT_SALT_ROUNDS = 10;
+const INVALID_CREDENTIALS_ERROR = 'Invalid email or password';
+
+interface AuthenticatedRequest extends Request {
+  user?: PublicUser;
+}
+
+function createCorsMiddleware() {
+  const raw = process.env.CORS_ORIGIN?.trim();
+  if (!raw) {
+    return cors();
+  }
+
+  const allowedOrigins = raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
+  });
+}
+
+function asyncHandler(
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<void>
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    void handler(req, res, next).catch(next);
+  };
+}
+
+type ValidationResult = { valid: true; data: EventInput } | { valid: false; error: string };
+
+function validateEventPayload(body: unknown): ValidationResult {
+  const {
+    eventCode,
+    name,
+    venue,
+    category,
+    eventDateTime,
+    ticketPrice,
+    availableSeats,
+  } = (body ?? {}) as Record<string, unknown>;
+
+  if (
+    typeof eventCode !== 'string' ||
+    typeof name !== 'string' ||
+    typeof venue !== 'string' ||
+    typeof category !== 'string' ||
+    typeof eventDateTime !== 'string'
+  ) {
+    return {
+      valid: false,
+      error: 'Event code, name, venue, category, and date/time are required',
+    };
+  }
+
+  const trimmedCode = eventCode.trim();
+  const trimmedName = name.trim();
+  const trimmedVenue = venue.trim();
+  const trimmedCategory = category.trim();
+  const trimmedDateTime = eventDateTime.trim();
+
+  if (!trimmedCode || !trimmedName || !trimmedVenue || !trimmedCategory || !trimmedDateTime) {
+    return {
+      valid: false,
+      error: 'Event code, name, venue, category, and date/time cannot be empty',
+    };
+  }
+
+  const parsedDate = new Date(trimmedDateTime);
+  if (Number.isNaN(parsedDate.getTime())) {
+    return { valid: false, error: 'Invalid event date and time' };
+  }
+
+  if (typeof ticketPrice !== 'number' || !Number.isFinite(ticketPrice) || ticketPrice < 0) {
+    return { valid: false, error: 'Ticket price must be a non-negative number' };
+  }
+
+  if (
+    typeof availableSeats !== 'number' ||
+    !Number.isInteger(availableSeats) ||
+    availableSeats < 0
+  ) {
+    return { valid: false, error: 'Available seats must be a non-negative integer' };
+  }
+
+  return {
+    valid: true,
+    data: {
+      eventCode: trimmedCode,
+      name: trimmedName,
+      venue: trimmedVenue,
+      category: trimmedCategory,
+      eventDateTime: parsedDate.toISOString(),
+      ticketPrice,
+      availableSeats,
+    },
+  };
+}
+
+function readQueryString(value: unknown): { ok: true; value?: string } | { ok: false } {
+  if (value === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof value !== 'string') {
+    return { ok: false };
+  }
+  const trimmed = value.trim();
+  return { ok: true, value: trimmed || undefined };
+}
+
+function parseOptionalUtcDate(
+  raw: string | undefined,
+  fieldName: string
+): { valid: true; value?: string } | { valid: false; error: string } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    return { valid: false, error: `Invalid ${fieldName} parameter` };
+  }
+  return { valid: true, value: parsed.toISOString() };
+}
+
+function parseOptionalNonNegativeNumber(
+  raw: string | undefined,
+  fieldName: string
+): { valid: true; value?: number } | { valid: false; error: string } {
+  if (raw === undefined) {
+    return { valid: true, value: undefined };
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { valid: false, error: `${fieldName} must be a non-negative number` };
+  }
+  return { valid: true, value: parsed };
+}
+
+function validateSearchFilters(
+  query: Request['query']
+): { valid: true; filters: EventSearchFilters } | { valid: false; error: string } {
+  const nameParam = readQueryString(query.name);
+  const venueParam = readQueryString(query.venue);
+  const categoryParam = readQueryString(query.category);
+  const startDateParam = readQueryString(query.startDate);
+  const endDateParam = readQueryString(query.endDate);
+  const minPriceParam = readQueryString(query.minPrice);
+  const maxPriceParam = readQueryString(query.maxPrice);
+
+  if (
+    !nameParam.ok ||
+    !venueParam.ok ||
+    !categoryParam.ok ||
+    !startDateParam.ok ||
+    !endDateParam.ok ||
+    !minPriceParam.ok ||
+    !maxPriceParam.ok
+  ) {
+    return { valid: false, error: 'Invalid query parameter format' };
+  }
+
+  const startDate = parseOptionalUtcDate(startDateParam.value, 'startDate');
+  if (!startDate.valid) {
+    return startDate;
+  }
+
+  const endDate = parseOptionalUtcDate(endDateParam.value, 'endDate');
+  if (!endDate.valid) {
+    return endDate;
+  }
+
+  if (startDate.value && endDate.value && startDate.value > endDate.value) {
+    return { valid: false, error: 'startDate cannot be after endDate' };
+  }
+
+  const minPrice = parseOptionalNonNegativeNumber(minPriceParam.value, 'minPrice');
+  if (!minPrice.valid) {
+    return minPrice;
+  }
+
+  const maxPrice = parseOptionalNonNegativeNumber(maxPriceParam.value, 'maxPrice');
+  if (!maxPrice.valid) {
+    return maxPrice;
+  }
+
+  if (
+    minPrice.value !== undefined &&
+    maxPrice.value !== undefined &&
+    minPrice.value > maxPrice.value
+  ) {
+    return { valid: false, error: 'minPrice cannot be greater than maxPrice' };
+  }
+
+  return {
+    valid: true,
+    filters: {
+      name: nameParam.value,
+      venue: venueParam.value,
+      category: categoryParam.value,
+      startDate: startDate.value,
+      endDate: endDate.value,
+      minPrice: minPrice.value,
+      maxPrice: maxPrice.value,
+    },
+  };
+}
+
+function createAuthenticate(pool: Pool) {
+  return asyncHandler(async (req: AuthenticatedRequest, res, next) => {
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication token is required' });
+      return;
+    }
+
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token) {
+      res.status(401).json({ error: 'Authentication token is required' });
+      return;
+    }
+
+    try {
+      const payload = verifyAuthToken(token);
+      const user = await findUserById(pool, payload.userId);
+
+      if (!user) {
+        res.status(401).json({ error: 'User no longer exists' });
+        return;
+      }
+
+      req.user = user;
+      next();
+    } catch {
+      res.status(401).json({ error: 'Invalid or expired token' });
+    }
+  });
+}
+
+function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+
+  if (req.user.role !== 'admin') {
+    res.status(403).json({ error: 'Admin access required' });
+    return;
+  }
+
+  next();
+}
 
 /**
- * Builds an Express app whose data layer is PostgreSQL.
- * Red phase: not wired yet — callers must not fall back to the SQLite app.
+ * Builds an Express app whose data layer is PostgreSQL only.
+ * Never falls back to SQLite / DB_PATH / better-sqlite3.
  */
-export function createPostgresApp(): Express {
-  throw new PostgresNotImplementedError('Express API integration');
+export function createPostgresApp(pool?: Pool): Express {
+  assertPostgresApiMode();
+
+  const activePool =
+    pool ??
+    createPostgresPool(resolvePostgresApiConnectionString(), {
+      max: 10,
+      connectionTimeoutMillis: 20000,
+    });
+
+  const authenticate = createAuthenticate(activePool);
+  const app = express();
+
+  app.use(createCorsMiddleware());
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
+
+  app.post(
+    '/api/auth/register',
+    asyncHandler(async (req, res) => {
+      const { name, email, password, role } = (req.body ?? {}) as Record<string, unknown>;
+
+      if (role !== undefined && role !== 'user') {
+        res.status(403).json({ error: 'Users cannot register as admin' });
+        return;
+      }
+
+      if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string') {
+        res.status(400).json({ error: 'Name, email, and password are required' });
+        return;
+      }
+
+      const trimmedName = name.trim();
+      const normalizedEmail = email.trim().toLowerCase();
+
+      if (!trimmedName || !normalizedEmail || !password) {
+        res.status(400).json({ error: 'Name, email, and password are required' });
+        return;
+      }
+
+      if (!EMAIL_REGEX.test(normalizedEmail)) {
+        res.status(400).json({ error: 'Invalid email address' });
+        return;
+      }
+
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        res.status(400).json({ error: 'Password must be at least 8 characters long' });
+        return;
+      }
+
+      const existingUser = await findUserByEmail(activePool, normalizedEmail);
+      if (existingUser) {
+        res.status(409).json({ error: 'Email is already registered' });
+        return;
+      }
+
+      try {
+        const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
+        const user = await createUser(activePool, {
+          name: trimmedName,
+          email: normalizedEmail,
+          passwordHash,
+        });
+        res.status(201).json({ user });
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          res.status(409).json({ error: 'Email is already registered' });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to register user' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/auth/login',
+    asyncHandler(async (req, res) => {
+      const { email, password } = (req.body ?? {}) as Record<string, unknown>;
+
+      if (typeof email !== 'string' || typeof password !== 'string') {
+        res.status(400).json({ error: 'Email and password are required' });
+        return;
+      }
+
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!normalizedEmail || !password) {
+        res.status(400).json({ error: 'Email and password are required' });
+        return;
+      }
+
+      const user = await findUserByEmailWithPassword(activePool, normalizedEmail);
+      if (!user) {
+        res.status(401).json({ error: INVALID_CREDENTIALS_ERROR });
+        return;
+      }
+
+      const isPasswordValid = await bcrypt.compare(password, user.password_hash);
+      if (!isPasswordValid) {
+        res.status(401).json({ error: INVALID_CREDENTIALS_ERROR });
+        return;
+      }
+
+      try {
+        const token = signAuthToken({ userId: user.id, role: user.role });
+        res.status(200).json({
+          token,
+          user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+          },
+        });
+      } catch {
+        res.status(500).json({ error: 'Failed to generate authentication token' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/events/search',
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const validation = validateSearchFilters(req.query);
+      if (!validation.valid) {
+        res.status(400).json({ error: validation.error });
+        return;
+      }
+
+      try {
+        const events = await searchUpcomingEvents(
+          activePool,
+          new Date().toISOString(),
+          validation.filters
+        );
+        res.status(200).json({ events });
+      } catch {
+        res.status(500).json({ error: 'Failed to search events' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/events',
+    authenticate,
+    asyncHandler(async (_req, res) => {
+      try {
+        const events = await listUpcomingEvents(activePool, new Date().toISOString());
+        res.status(200).json({ events });
+      } catch {
+        res.status(500).json({ error: 'Failed to load events' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/events',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const validation = validateEventPayload(req.body);
+      if (!validation.valid) {
+        res.status(400).json({ error: validation.error });
+        return;
+      }
+
+      const existing = await findEventByCode(activePool, validation.data.eventCode);
+      if (existing) {
+        res.status(409).json({ error: 'Event code already exists' });
+        return;
+      }
+
+      try {
+        const event = await createEvent(activePool, validation.data);
+        res.status(201).json({ event });
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          res.status(409).json({ error: 'Event code already exists' });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to create event' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/events/:id/add-seats',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as { seats?: unknown; seatsToAdd?: unknown };
+      const seatsValue = body.seats !== undefined ? body.seats : body.seatsToAdd;
+      if (typeof seatsValue !== 'number' || !Number.isInteger(seatsValue) || seatsValue <= 0) {
+        res.status(400).json({ error: 'seats must be a positive integer' });
+        return;
+      }
+
+      try {
+        const updatedEvent = await addEventSeats(activePool, eventId, seatsValue);
+        if (!updatedEvent) {
+          res.status(404).json({ error: 'Event not found' });
+          return;
+        }
+        res.status(200).json({ event: updatedEvent });
+      } catch {
+        res.status(500).json({ error: 'Failed to add seats' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/events/:id/book',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as { tickets?: unknown; ticketCount?: unknown };
+      if (
+        body.tickets !== undefined &&
+        body.ticketCount !== undefined &&
+        body.tickets !== body.ticketCount
+      ) {
+        res.status(400).json({ error: 'Conflicting tickets and ticketCount values provided' });
+        return;
+      }
+
+      const ticketCount = body.tickets !== undefined ? body.tickets : body.ticketCount;
+      if (typeof ticketCount !== 'number' || !Number.isInteger(ticketCount) || ticketCount <= 0) {
+        res.status(400).json({ error: 'tickets must be a positive integer' });
+        return;
+      }
+
+      try {
+        const result = await createBookingAtomic(activePool, {
+          userId: req.user.id,
+          eventId,
+          ticketCount,
+          nowUtcIso: new Date().toISOString(),
+        });
+
+        if (!result.ok) {
+          if (result.reason === 'not_found') {
+            res.status(404).json({ error: 'Event not found' });
+            return;
+          }
+          if (result.reason === 'past_event') {
+            res.status(400).json({ error: 'Cannot book tickets for a past event' });
+            return;
+          }
+          res.status(409).json({ error: 'Not enough available seats for this event' });
+          return;
+        }
+
+        res.status(201).json({ booking: result.booking });
+      } catch {
+        res.status(500).json({ error: 'Failed to complete booking' });
+      }
+    })
+  );
+
+  app.put(
+    '/api/events/:id',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+
+      const existingEvent = await findEventById(activePool, eventId);
+      if (!existingEvent) {
+        res.status(404).json({ error: 'Event not found' });
+        return;
+      }
+
+      const validation = validateEventPayload(req.body);
+      if (!validation.valid) {
+        res.status(400).json({ error: validation.error });
+        return;
+      }
+
+      const eventWithSameCode = await findEventByCode(activePool, validation.data.eventCode);
+      if (eventWithSameCode && eventWithSameCode.id !== eventId) {
+        res.status(409).json({ error: 'Event code already exists' });
+        return;
+      }
+
+      try {
+        const updated = await updateEvent(activePool, eventId, validation.data);
+        if (!updated) {
+          res.status(404).json({ error: 'Event not found' });
+          return;
+        }
+        res.status(200).json({ event: updated });
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          res.status(409).json({ error: 'Event code already exists' });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to update event' });
+      }
+    })
+  );
+
+  app.delete(
+    '/api/events/:id',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+
+      try {
+        const deleted = await deleteEvent(activePool, eventId);
+        if (!deleted) {
+          res.status(404).json({ error: 'Event not found' });
+          return;
+        }
+        res.status(200).json({ message: 'Event deleted successfully' });
+      } catch (error) {
+        if (isForeignKeyConstraintError(error)) {
+          res.status(409).json({ error: 'Cannot delete an event with existing bookings' });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to delete event' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/bookings/me',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+
+      try {
+        const bookings = await listBookingsByUserId(activePool, req.user.id);
+        res.status(200).json({ bookings });
+      } catch {
+        res.status(500).json({ error: 'Failed to load bookings' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/bookings/:id/cancel',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+
+      const bookingId = parsePositiveId(req.params.id);
+      if (bookingId === null) {
+        res.status(400).json({ error: 'Invalid booking ID' });
+        return;
+      }
+
+      try {
+        const result = await cancelBookingAtomic(activePool, {
+          bookingId,
+          userId: req.user.id,
+          nowUtcIso: new Date().toISOString(),
+        });
+
+        if (!result.ok) {
+          if (result.reason === 'not_found') {
+            res.status(404).json({ error: 'Booking not found' });
+            return;
+          }
+          if (result.reason === 'forbidden') {
+            res.status(403).json({ error: 'You can only cancel your own bookings' });
+            return;
+          }
+          if (result.reason === 'event_started') {
+            res.status(400).json({ error: 'Cannot cancel a booking after the event has started' });
+            return;
+          }
+          res.status(409).json({ error: 'Booking is already cancelled' });
+          return;
+        }
+
+        res.status(200).json({ booking: result.booking });
+      } catch {
+        res.status(500).json({ error: 'Failed to cancel booking' });
+      }
+    })
+  );
+
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('Unhandled PostgreSQL API error:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  return app;
 }
