@@ -104,8 +104,12 @@ function isUniqueConstraintError(error: unknown): boolean {
 }
 
 export function listEvents(_req: Request, res: Response): void {
-  const events = listUpcomingEvents(new Date().toISOString());
-  res.status(200).json({ events });
+  try {
+    const events = listUpcomingEvents(new Date().toISOString());
+    res.status(200).json({ events });
+  } catch {
+    res.status(500).json({ error: 'Failed to load events' });
+  }
 }
 
 export function createEventHandler(req: Request, res: Response): void {
@@ -182,11 +186,15 @@ export function deleteEventHandler(req: Request, res: Response): void {
     return;
   }
 
-  const deleted = deleteEvent(eventId);
-  if (!deleted) {
-    res.status(404).json({ error: 'Event not found' });
-    return;
-  }
+  try {
+    const deleted = deleteEvent(eventId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
 
-  res.status(200).json({ message: 'Event deleted successfully' });
+    res.status(200).json({ message: 'Event deleted successfully' });
+  } catch {
+    res.status(500).json({ error: 'Failed to delete event' });
+  }
 }

@@ -32,6 +32,9 @@ interface EventDbRow {
   available_seats: number;
 }
 
+const EVENT_COLUMNS =
+  'id, event_code, name, venue, category, event_date_time, ticket_price, available_seats';
+
 function mapEventRow(row: EventDbRow): EventRecord {
   return {
     id: row.id,
@@ -48,11 +51,7 @@ function mapEventRow(row: EventDbRow): EventRecord {
 export function findEventById(id: number): EventRecord | undefined {
   const db = getDatabase();
   const row = db
-    .prepare(
-      `SELECT id, event_code, name, venue, category, event_date_time, ticket_price, available_seats
-       FROM events
-       WHERE id = ?`
-    )
+    .prepare(`SELECT ${EVENT_COLUMNS} FROM events WHERE id = ?`)
     .get(id) as EventDbRow | undefined;
 
   return row ? mapEventRow(row) : undefined;
@@ -61,11 +60,7 @@ export function findEventById(id: number): EventRecord | undefined {
 export function findEventByCode(eventCode: string): EventRecord | undefined {
   const db = getDatabase();
   const row = db
-    .prepare(
-      `SELECT id, event_code, name, venue, category, event_date_time, ticket_price, available_seats
-       FROM events
-       WHERE event_code = ?`
-    )
+    .prepare(`SELECT ${EVENT_COLUMNS} FROM events WHERE event_code = ?`)
     .get(eventCode) as EventDbRow | undefined;
 
   return row ? mapEventRow(row) : undefined;
@@ -75,10 +70,7 @@ export function listUpcomingEvents(nowUtcIso: string): EventRecord[] {
   const db = getDatabase();
   const rows = db
     .prepare(
-      `SELECT id, event_code, name, venue, category, event_date_time, ticket_price, available_seats
-       FROM events
-       WHERE event_date_time > ?
-       ORDER BY event_date_time ASC`
+      `SELECT ${EVENT_COLUMNS} FROM events WHERE event_date_time > ? ORDER BY event_date_time ASC`
     )
     .all(nowUtcIso) as EventDbRow[];
 
