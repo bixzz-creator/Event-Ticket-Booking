@@ -1,31 +1,17 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { Calendar, MapPin, Ticket, Users } from 'lucide-react';
 import { EventItem } from '../types/event';
+import { formatEventDate } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
 import { EventImage } from './EventImage';
 
 interface EventCardProps {
   event: EventItem;
   index: number;
+  onBookClick?: (event: EventItem) => void;
 }
 
-const EVENT_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-
-function formatEventDate(isoString: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) {
-    return isoString;
-  }
-  return EVENT_DATE_FORMATTER.format(date);
-}
-
-export function EventCard({ event, index }: EventCardProps) {
+export function EventCard({ event, index, onBookClick }: EventCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const media = getEventMedia(event.category);
 
@@ -112,6 +98,11 @@ export function EventCard({ event, index }: EventCardProps) {
           <button
             type="button"
             disabled={isBookingDisabled}
+            onClick={() => {
+              if (!isBookingDisabled) {
+                onBookClick?.(event);
+              }
+            }}
             className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
               isBookingDisabled
                 ? 'border border-white/10 bg-zinc-900 text-zinc-500 cursor-not-allowed'

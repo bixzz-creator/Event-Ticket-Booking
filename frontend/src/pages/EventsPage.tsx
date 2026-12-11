@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, CalendarX2, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BookingModal } from '../components/BookingModal';
 import { EventCard } from '../components/EventCard';
 import { EventFilters } from '../components/EventFilters';
 import { EventSkeletonGrid } from '../components/EventSkeletonGrid';
@@ -53,12 +54,19 @@ export function EventsPage() {
   const [filters, setFilters] = useState<EventSearchQuery>(EMPTY_FILTERS);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
+  const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
 
   const runEventsRequest = useCallback(
-    async (fetcher: () => Promise<EventsResponse>, fallbackError: string) => {
+    async (
+      fetcher: () => Promise<EventsResponse>,
+      fallbackError: string,
+      options?: { silent?: boolean }
+    ) => {
       const currentRequestId = ++requestIdRef.current;
-      setIsLoading(true);
-      setErrorMessage('');
+      if (!options?.silent) {
+        setIsLoading(true);
+        setErrorMessage('');
+      }
 
       try {
         const data = await fetcher();
@@ -66,12 +74,12 @@ export function EventsPage() {
           setEvents(data.events);
         }
       } catch (error) {
-        if (currentRequestId === requestIdRef.current) {
+        if (currentRequestId === requestIdRef.current && !options?.silent) {
           setErrorMessage(getErrorMessage(error, fallbackError));
           setEvents([]);
         }
       } finally {
-        if (currentRequestId === requestIdRef.current) {
+        if (currentRequestId === requestIdRef.current && !options?.silent) {
           setIsLoading(false);
         }
       }
@@ -117,6 +125,15 @@ export function EventsPage() {
 
     await loadUpcomingEvents();
   }
+
+  const refreshEventsAfterBooking = useCallback(async () => {
+    const active = isFilteredRef.current && hasAnyFilterValue(filters);
+    await runEventsRequest(
+      () => (active ? searchEventsApi(filters) : getUpcomingEventsApi()),
+      'Failed to refresh events.',
+      { silent: true }
+    );
+  }, [filters, runEventsRequest]);
 
   function scrollToEvents() {
     eventsSectionRef.current?.scrollIntoView({
@@ -207,12 +224,25 @@ export function EventsPage() {
           ) : (
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {events.map((event, index) => (
-                <EventCard key={event.id} event={event} index={index} />
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  index={index}
+                  onBookClick={(chosenEvent) => setSelectedEvent(chosenEvent)}
+                />
               ))}
             </div>
           )}
         </section>
       </div>
+
+      {selectedEvent && (
+        <BookingModal
+          event={selectedEvent}
+          onClose={() => setSelectedEvent(null)}
+          onBookingSuccess={refreshEventsAfterBooking}
+        />
+      )}
     </main>
   );
 }
