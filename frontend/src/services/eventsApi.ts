@@ -1,4 +1,10 @@
-import { EventSearchQuery, EventsResponse } from '../types/event';
+import {
+  DeleteEventResponse,
+  EventPayload,
+  EventResponse,
+  EventSearchQuery,
+  EventsResponse,
+} from '../types/event';
 import { apiRequest } from './api';
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,5 +48,36 @@ export function searchEventsApi(query: EventSearchQuery): Promise<EventsResponse
   return apiRequest<EventsResponse>(path, {
     method: 'GET',
     auth: true,
+  });
+}
+
+export function createEventApi(payload: EventPayload): Promise<EventResponse> {
+  return apiRequest<EventResponse>('/api/events', {
+    method: 'POST',
+    auth: true,
+    body: payload,
+  });
+}
+
+export function updateEventApi(eventId: number, payload: EventPayload): Promise<EventResponse> {
+  return apiRequest<EventResponse>(`/api/events/${eventId}`, {
+    method: 'PUT',
+    auth: true,
+    body: payload,
+  });
+}
+
+export function deleteEventApi(eventId: number): Promise<DeleteEventResponse> {
+  return apiRequest<DeleteEventResponse>(`/api/events/${eventId}`, {
+    method: 'DELETE',
+    auth: true,
+  });
+}
+
+export function addEventSeatsApi(eventId: number, seats: number): Promise<EventResponse> {
+  return apiRequest<EventResponse>(`/api/events/${eventId}/add-seats`, {
+    method: 'POST',
+    auth: true,
+    body: { seats },
   });
 }
