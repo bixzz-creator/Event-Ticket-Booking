@@ -48,7 +48,7 @@ export function EventsPage() {
   const prefersReducedMotion = useReducedMotion();
   const eventsSectionRef = useRef<HTMLDivElement | null>(null);
   const requestIdRef = useRef(0);
-  const isFilteredRef = useRef(false);
+  const appliedFiltersRef = useRef<EventSearchQuery | null>(null);
 
   const [events, setEvents] = useState<EventItem[]>([]);
   const [filters, setFilters] = useState<EventSearchQuery>(EMPTY_FILTERS);
@@ -74,7 +74,10 @@ export function EventsPage() {
           setEvents(data.events);
         }
       } catch (error) {
-        if (currentRequestId === requestIdRef.current && !options?.silent) {
+        if (options?.silent) {
+          throw error;
+        }
+        if (currentRequestId === requestIdRef.current) {
           setErrorMessage(getErrorMessage(error, fallbackError));
           setEvents([]);
         }
@@ -88,7 +91,7 @@ export function EventsPage() {
   );
 
   const loadUpcomingEvents = useCallback(async () => {
-    isFilteredRef.current = false;
+    appliedFiltersRef.current = null;
     await runEventsRequest(getUpcomingEventsApi, 'Failed to load upcoming events.');
   }, [runEventsRequest]);
 
@@ -107,16 +110,18 @@ export function EventsPage() {
     }
 
     const active = hasAnyFilterValue(filters);
-    isFilteredRef.current = active;
+    const snapshot = active ? { ...filters } : null;
+    appliedFiltersRef.current = snapshot;
 
     await runEventsRequest(
-      () => (active ? searchEventsApi(filters) : getUpcomingEventsApi()),
+      () => (snapshot ? searchEventsApi(snapshot) : getUpcomingEventsApi()),
       'Failed to search events.'
     );
   }
 
   async function handleClearFilters() {
-    const needsReset = hasAnyFilterValue(filters) || isFilteredRef.current || Boolean(errorMessage);
+    const needsReset =
+      hasAnyFilterValue(filters) || appliedFiltersRef.current !== null || Boolean(errorMessage);
     setFilters(EMPTY_FILTERS);
 
     if (!needsReset) {
@@ -127,13 +132,13 @@ export function EventsPage() {
   }
 
   const refreshEventsAfterBooking = useCallback(async () => {
-    const active = isFilteredRef.current && hasAnyFilterValue(filters);
+    const activeSnapshot = appliedFiltersRef.current;
     await runEventsRequest(
-      () => (active ? searchEventsApi(filters) : getUpcomingEventsApi()),
+      () => (activeSnapshot ? searchEventsApi(activeSnapshot) : getUpcomingEventsApi()),
       'Failed to refresh events.',
       { silent: true }
     );
-  }, [filters, runEventsRequest]);
+  }, [runEventsRequest]);
 
   function scrollToEvents() {
     eventsSectionRef.current?.scrollIntoView({
@@ -202,7 +207,7 @@ export function EventsPage() {
 
               <button
                 type="button"
-                onClick={isFilteredRef.current ? handleApplyFilters : loadUpcomingEvents}
+                onClick={appliedFiltersRef.current ? handleApplyFilters : loadUpcomingEvents}
                 className="inline-flex items-center gap-2 rounded-xl border border-rose-400/30 bg-rose-500/20 px-4 py-2 text-sm font-semibold text-rose-100 transition-colors hover:bg-rose-500/30 cursor-pointer"
               >
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />
