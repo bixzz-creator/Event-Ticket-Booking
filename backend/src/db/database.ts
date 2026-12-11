@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
+import { initializeSchema } from './schema';
 
 export function createDatabase(dbPath?: string): Database.Database {
   const resolvedPath =
@@ -12,6 +13,7 @@ export function createDatabase(dbPath?: string): Database.Database {
 
   const db = new Database(resolvedPath);
   db.pragma('foreign_keys = ON');
+  initializeSchema(db);
   return db;
 }
 
