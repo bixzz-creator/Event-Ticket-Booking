@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ApiError, loginApi } from '../services/api';
+import { getErrorMessage, loginApi } from '../services/api';
 
 interface LoginLocationState {
   successMessage?: string;
@@ -51,11 +51,7 @@ export function LoginPage() {
       login(response.token, response.user);
       navigate('/events', { replace: true });
     } catch (error) {
-      if (error instanceof ApiError) {
-        setServerError(error.message);
-      } else {
-        setServerError('Unable to sign in. Please try again.');
-      }
+      setServerError(getErrorMessage(error, 'Unable to sign in. Please try again.'));
     } finally {
       setIsSubmitting(false);
     }

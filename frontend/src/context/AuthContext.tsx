@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  clearStoredAuth,
   setUnauthorizedHandler,
   TOKEN_STORAGE_KEY,
   USER_STORAGE_KEY,
@@ -25,7 +26,8 @@ function isJwtExpired(token: string): boolean {
 
   try {
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const decoded = JSON.parse(atob(base64)) as { exp?: unknown };
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const decoded = JSON.parse(atob(padded)) as { exp?: unknown };
     if (typeof decoded.exp !== 'number') {
       return false;
     }
@@ -44,8 +46,7 @@ function loadInitialAuth(): { token: string | null; user: AuthUser | null } {
   }
 
   if (isJwtExpired(storedToken)) {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    localStorage.removeItem(USER_STORAGE_KEY);
+    clearStoredAuth();
     return { token: null, user: null };
   }
 
@@ -62,8 +63,7 @@ function loadInitialAuth(): { token: string | null; user: AuthUser | null } {
     // Ignore malformed localStorage data
   }
 
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(USER_STORAGE_KEY);
+  clearStoredAuth();
   return { token: null, user: null };
 }
 
@@ -79,8 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    localStorage.removeItem(USER_STORAGE_KEY);
+    clearStoredAuth();
     setAuth({ token: null, user: null });
   }, []);
 

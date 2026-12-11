@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ApiError, registerApi } from '../services/api';
+import { getErrorMessage, registerApi } from '../services/api';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -60,11 +60,7 @@ export function RegisterPage() {
         state: { successMessage: 'Account created successfully! Please sign in.' },
       });
     } catch (error) {
-      if (error instanceof ApiError) {
-        setServerError(error.message);
-      } else {
-        setServerError('Unable to create account. Please try again.');
-      }
+      setServerError(getErrorMessage(error, 'Unable to create account. Please try again.'));
     } finally {
       setIsSubmitting(false);
     }
