@@ -10,6 +10,7 @@ import {
   searchUpcomingEvents,
   updateEvent,
 } from '../db/eventRepository';
+import { parsePositiveId } from '../utils/params';
 
 interface EventRequestBody {
   eventCode?: unknown;
@@ -91,14 +92,6 @@ function validateEventPayload(body: unknown): ValidationResult {
       availableSeats,
     },
   };
-}
-
-function parseEventId(rawId: string | string[] | undefined): number | null {
-  if (typeof rawId !== 'string' || !/^\d+$/.test(rawId)) {
-    return null;
-  }
-  const parsed = Number(rawId);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -271,7 +264,7 @@ export function createEventHandler(req: Request, res: Response): void {
 }
 
 export function updateEventHandler(req: Request, res: Response): void {
-  const eventId = parseEventId(req.params.id);
+  const eventId = parsePositiveId(req.params.id);
   if (eventId === null) {
     res.status(400).json({ error: 'Invalid event ID' });
     return;
@@ -313,7 +306,7 @@ export function updateEventHandler(req: Request, res: Response): void {
 }
 
 export function deleteEventHandler(req: Request, res: Response): void {
-  const eventId = parseEventId(req.params.id);
+  const eventId = parsePositiveId(req.params.id);
   if (eventId === null) {
     res.status(400).json({ error: 'Invalid event ID' });
     return;
