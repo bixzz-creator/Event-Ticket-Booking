@@ -31,9 +31,9 @@ export function HeroSlider({ onExploreClick }: HeroSliderProps) {
       return;
     }
 
-    const timer = window.setInterval(goToNext, SLIDE_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [isPaused, prefersReducedMotion, goToNext]);
+    const timer = window.setTimeout(goToNext, SLIDE_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [activeIndex, isPaused, prefersReducedMotion, goToNext]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'ArrowRight') {
@@ -50,6 +50,7 @@ export function HeroSlider({ onExploreClick }: HeroSliderProps) {
       role="region"
       aria-roledescription="carousel"
       aria-label="Featured events slider"
+      aria-live={isPaused ? 'polite' : 'off'}
       tabIndex={0}
       onKeyDown={handleKeyDown}
       className="relative w-full overflow-hidden border-b border-white/10 bg-black focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
@@ -148,6 +149,7 @@ export function HeroSlider({ onExploreClick }: HeroSliderProps) {
               <button
                 type="button"
                 aria-label={isPaused ? 'Play slides' : 'Pause slides'}
+                aria-pressed={isPaused}
                 onClick={() => setIsPaused((prev) => !prev)}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/60 text-zinc-200 backdrop-blur-sm transition-colors hover:border-orange-500/60 hover:text-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
               >

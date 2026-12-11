@@ -7,7 +7,7 @@ import { EventSkeletonGrid } from '../components/EventSkeletonGrid';
 import { HeroSlider } from '../components/HeroSlider';
 import { getErrorMessage } from '../services/api';
 import { getUpcomingEventsApi, searchEventsApi } from '../services/eventsApi';
-import { EventItem, EventSearchQuery } from '../types/event';
+import { EventItem, EventSearchQuery, EventsResponse } from '../types/event';
 
 const EMPTY_FILTERS: EventSearchQuery = {
   name: '',
@@ -19,74 +19,102 @@ const EMPTY_FILTERS: EventSearchQuery = {
   maxPrice: '',
 };
 
+function hasAnyFilterValue(query: EventSearchQuery): boolean {
+  return Object.values(query).some((value) => Boolean(value?.trim()));
+}
+
+function validateFilterRanges(query: EventSearchQuery): string | null {
+  const start = query.startDate?.trim();
+  const end = query.endDate?.trim();
+  if (start && end && start > end) {
+    return 'Start date cannot be after end date.';
+  }
+
+  const minRaw = query.minPrice?.trim();
+  const maxRaw = query.maxPrice?.trim();
+  if (minRaw && maxRaw) {
+    const min = Number(minRaw);
+    const max = Number(maxRaw);
+    if (Number.isFinite(min) && Number.isFinite(max) && min > max) {
+      return 'Minimum price cannot be greater than maximum price.';
+    }
+  }
+
+  return null;
+}
+
 export function EventsPage() {
   const prefersReducedMotion = useReducedMotion();
   const eventsSectionRef = useRef<HTMLDivElement | null>(null);
+  const requestIdRef = useRef(0);
+  const isFilteredRef = useRef(false);
 
   const [events, setEvents] = useState<EventItem[]>([]);
   const [filters, setFilters] = useState<EventSearchQuery>(EMPTY_FILTERS);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const loadUpcomingEvents = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMessage('');
-    try {
-      const data = await getUpcomingEventsApi();
-      setEvents(data.events);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'Failed to load upcoming events.'));
-      setEvents([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-
-    async function fetchInitial() {
+  const runEventsRequest = useCallback(
+    async (fetcher: () => Promise<EventsResponse>, fallbackError: string) => {
+      const currentRequestId = ++requestIdRef.current;
       setIsLoading(true);
       setErrorMessage('');
+
       try {
-        const data = await getUpcomingEventsApi();
-        if (active) {
+        const data = await fetcher();
+        if (currentRequestId === requestIdRef.current) {
           setEvents(data.events);
         }
       } catch (error) {
-        if (active) {
-          setErrorMessage(getErrorMessage(error, 'Failed to load upcoming events.'));
+        if (currentRequestId === requestIdRef.current) {
+          setErrorMessage(getErrorMessage(error, fallbackError));
           setEvents([]);
         }
       } finally {
-        if (active) {
+        if (currentRequestId === requestIdRef.current) {
           setIsLoading(false);
         }
       }
-    }
+    },
+    []
+  );
 
-    void fetchInitial();
+  const loadUpcomingEvents = useCallback(async () => {
+    isFilteredRef.current = false;
+    await runEventsRequest(getUpcomingEventsApi, 'Failed to load upcoming events.');
+  }, [runEventsRequest]);
+
+  useEffect(() => {
+    void loadUpcomingEvents();
     return () => {
-      active = false;
+      requestIdRef.current += 1;
     };
-  }, []);
+  }, [loadUpcomingEvents]);
 
   async function handleApplyFilters() {
-    setIsLoading(true);
-    setErrorMessage('');
-    try {
-      const data = await searchEventsApi(filters);
-      setEvents(data.events);
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'Failed to search events.'));
-      setEvents([]);
-    } finally {
-      setIsLoading(false);
+    const rangeError = validateFilterRanges(filters);
+    if (rangeError) {
+      setErrorMessage(rangeError);
+      return;
     }
+
+    const active = hasAnyFilterValue(filters);
+    isFilteredRef.current = active;
+
+    await runEventsRequest(
+      () => (active ? searchEventsApi(filters) : getUpcomingEventsApi()),
+      'Failed to search events.'
+    );
   }
 
   async function handleClearFilters() {
+    const needsReset = hasAnyFilterValue(filters) || isFilteredRef.current || Boolean(errorMessage);
     setFilters(EMPTY_FILTERS);
+
+    if (!needsReset) {
+      return;
+    }
+
     await loadUpcomingEvents();
   }
 
@@ -157,7 +185,7 @@ export function EventsPage() {
 
               <button
                 type="button"
-                onClick={loadUpcomingEvents}
+                onClick={isFilteredRef.current ? handleApplyFilters : loadUpcomingEvents}
                 className="inline-flex items-center gap-2 rounded-xl border border-rose-400/30 bg-rose-500/20 px-4 py-2 text-sm font-semibold text-rose-100 transition-colors hover:bg-rose-500/30 cursor-pointer"
               >
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />

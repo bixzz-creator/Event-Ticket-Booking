@@ -1,6 +1,8 @@
 import { EventSearchQuery, EventsResponse } from '../types/event';
 import { apiRequest } from './api';
 
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 export function getUpcomingEventsApi(): Promise<EventsResponse> {
   return apiRequest<EventsResponse>('/api/events', {
     method: 'GET',
@@ -23,7 +25,13 @@ export function searchEventsApi(query: EventSearchQuery): Promise<EventsResponse
 
   for (const [key, value] of entries) {
     const trimmed = value?.trim();
-    if (trimmed) {
+    if (!trimmed) {
+      continue;
+    }
+
+    if (key === 'endDate' && DATE_ONLY_PATTERN.test(trimmed)) {
+      params.set(key, `${trimmed}T23:59:59.999Z`);
+    } else {
       params.set(key, trimmed);
     }
   }

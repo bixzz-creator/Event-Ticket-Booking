@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
+import { useState } from 'react';
 
 interface EventImageProps {
   src: string;
@@ -16,7 +16,8 @@ export function EventImage({
   className = '',
   eager = false,
 }: EventImageProps) {
-  const [hasError, setHasError] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const hasError = failedSrc === src;
 
   if (hasError) {
     return (
@@ -42,7 +43,8 @@ export function EventImage({
       src={src}
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
-      onError={() => setHasError(true)}
+      decoding="async"
+      onError={() => setFailedSrc(src)}
       className={className}
     />
   );
