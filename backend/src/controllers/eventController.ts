@@ -12,6 +12,7 @@ import {
   updateEvent,
 } from '../db/eventRepository';
 import { parsePositiveId } from '../utils/params';
+import { isForeignKeyConstraintError, isUniqueConstraintError } from '../utils/sqliteErrors';
 
 interface EventRequestBody {
   eventCode?: unknown;
@@ -93,32 +94,6 @@ function validateEventPayload(body: unknown): ValidationResult {
       availableSeats,
     },
   };
-}
-
-function getSqliteError(error: unknown): { code?: unknown; message?: unknown } | null {
-  if (typeof error !== 'object' || error === null) {
-    return null;
-  }
-  return error as { code?: unknown; message?: unknown };
-}
-
-function isUniqueConstraintError(error: unknown): boolean {
-  return getSqliteError(error)?.code === 'SQLITE_CONSTRAINT_UNIQUE';
-}
-
-function isForeignKeyConstraintError(error: unknown): boolean {
-  const sqliteError = getSqliteError(error);
-  if (!sqliteError) {
-    return false;
-  }
-  if (sqliteError.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
-    return true;
-  }
-  return (
-    sqliteError.code === 'SQLITE_CONSTRAINT_TRIGGER' &&
-    typeof sqliteError.message === 'string' &&
-    sqliteError.message.includes('FOREIGN KEY')
-  );
 }
 
 export function listEvents(_req: Request, res: Response): void {

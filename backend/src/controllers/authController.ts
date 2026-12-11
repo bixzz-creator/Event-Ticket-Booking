@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import { Request, Response } from 'express';
 import { createUser, findUserByEmail } from '../db/userRepository';
 import { signAuthToken } from '../utils/jwt';
+import { isUniqueConstraintError } from '../utils/sqliteErrors';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
@@ -67,7 +68,7 @@ export async function register(req: Request, res: Response): Promise<void> {
 
     res.status(201).json({ user });
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    if (isUniqueConstraintError(error)) {
       res.status(409).json({ error: 'Email is already registered' });
       return;
     }
