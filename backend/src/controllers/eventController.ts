@@ -105,6 +105,12 @@ function isUniqueConstraintError(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'SQLITE_CONSTRAINT_UNIQUE';
 }
 
+function isForeignKeyConstraintError(error: unknown): boolean {
+  return (
+    error instanceof Error && 'code' in error && error.code === 'SQLITE_CONSTRAINT_FOREIGNKEY'
+  );
+}
+
 export function listEvents(_req: Request, res: Response): void {
   try {
     const events = listUpcomingEvents(new Date().toISOString());
@@ -321,7 +327,11 @@ export function deleteEventHandler(req: Request, res: Response): void {
     }
 
     res.status(200).json({ message: 'Event deleted successfully' });
-  } catch {
+  } catch (error) {
+    if (isForeignKeyConstraintError(error)) {
+      res.status(409).json({ error: 'Cannot delete an event with existing bookings' });
+      return;
+    }
     res.status(500).json({ error: 'Failed to delete event' });
   }
 }
