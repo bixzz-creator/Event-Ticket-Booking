@@ -3,7 +3,7 @@ import { FormEvent, useRef, useState } from 'react';
 import { getErrorMessage } from '../services/api';
 import { createEventApi, updateEventApi } from '../services/eventsApi';
 import { EventItem, EventPayload } from '../types/event';
-import { toDateTimeLocalValue } from '../utils/dateFormat';
+import { istWallClockToUtcIso, toDateTimeLocalValue } from '../utils/dateFormat';
 import { EVENT_CATEGORY_OPTIONS } from '../utils/eventMedia';
 import { Button } from './Button';
 import { DisplayHeading } from './DisplayHeading';
@@ -46,8 +46,8 @@ function validateEventForm(values: {
     };
   }
 
-  const parsedDate = new Date(dateRaw);
-  if (Number.isNaN(parsedDate.getTime())) {
+  const eventDateTimeUtc = istWallClockToUtcIso(dateRaw);
+  if (!eventDateTimeUtc) {
     return { valid: false, error: 'Please enter a valid event date and time.' };
   }
 
@@ -75,7 +75,7 @@ function validateEventForm(values: {
       name,
       venue,
       category,
-      eventDateTime: parsedDate.toISOString(),
+      eventDateTime: eventDateTimeUtc,
       ticketPrice,
       availableSeats,
     },

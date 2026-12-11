@@ -223,8 +223,9 @@ describe('EventHub Event Dashboard (/events)', () => {
       });
 
       const [calledUrl] = fetchMock.mock.calls[1];
-      expect(String(calledUrl)).toContain('startDate=2027-07-01');
-      expect(String(calledUrl)).toContain('endDate=2027-07-31');
+      // IST day bounds converted to UTC before the API call
+      expect(String(calledUrl)).toContain('startDate=2027-06-30T18%3A30%3A00.000Z');
+      expect(String(calledUrl)).toContain('endDate=2027-07-31T18%3A29%3A59.999Z');
     });
 
     it('filters by price range (minPrice and maxPrice)', async () => {
@@ -276,8 +277,8 @@ describe('EventHub Event Dashboard (/events)', () => {
       expect(String(searchUrl)).toContain('name=Skyline');
       expect(String(searchUrl)).toContain('venue=Arena');
       expect(String(searchUrl)).toContain('category=Music');
-      expect(String(searchUrl)).toContain('startDate=2027-07-01');
-      expect(String(searchUrl)).toContain('endDate=2027-08-01');
+      expect(String(searchUrl)).toContain('startDate=2027-06-30T18%3A30%3A00.000Z');
+      expect(String(searchUrl)).toContain('endDate=2027-08-01T18%3A29%3A59.999Z');
       expect(String(searchUrl)).toContain('minPrice=40');
       expect(String(searchUrl)).toContain('maxPrice=90');
 

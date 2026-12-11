@@ -3,7 +3,7 @@ import { ArrowRight, Calendar, MapPin, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EventItem } from '../types/event';
 import { formatTicketPrice } from '../utils/currency';
-import { formatEventDate, hasEventStarted } from '../utils/dateFormat';
+import { formatEventDate, getIstDateBadgeParts, hasEventStarted } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
 import { Button } from './Button';
 import { DisplayHeading } from './DisplayHeading';
@@ -15,24 +15,13 @@ interface EventCardProps {
   onBookClick: (event: EventItem) => void;
 }
 
-function getDateBadgeParts(iso: string): { month: string; day: string } {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return { month: 'Live', day: '--' };
-  }
-  return {
-    month: date.toLocaleString('en-US', { month: 'short' }),
-    day: String(date.getDate()).padStart(2, '0'),
-  };
-}
-
 export function EventCard({ event, index = 0, onBookClick }: EventCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const started = hasEventStarted(event.eventDateTime);
   const soldOut = event.availableSeats <= 0;
   const isDisabled = started || soldOut;
   const media = getEventMedia(event.category);
-  const dateBadge = getDateBadgeParts(event.eventDateTime);
+  const dateBadge = getIstDateBadgeParts(event.eventDateTime);
 
   const prevSeatsRef = useRef(event.availableSeats);
   const [seatPulse, setSeatPulse] = useState(false);

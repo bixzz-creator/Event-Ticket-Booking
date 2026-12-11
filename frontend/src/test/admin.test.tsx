@@ -273,7 +273,8 @@ describe('EventHub Admin Dashboard (/admin)', () => {
           availableSeats: 0,
         })
       );
-      expect(Number.isNaN(new Date(parsedBody.eventDateTime).getTime())).toBe(false);
+      // Admin datetime-local values are interpreted as IST wall clock → UTC storage
+      expect(parsedBody.eventDateTime).toBe('2027-11-05T13:00:00.000Z');
 
       expect(await screen.findByText('Open Park Acoustic Night')).toBeInTheDocument();
     });
