@@ -8,6 +8,7 @@ import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { parsePositiveId } from '../utils/params';
 
 interface BookEventBody {
+  tickets?: unknown;
   ticketCount?: unknown;
 }
 
@@ -23,9 +24,19 @@ export function bookEventHandler(req: AuthenticatedRequest, res: Response): void
     return;
   }
 
-  const { ticketCount } = (req.body ?? {}) as BookEventBody;
+  const body = (req.body ?? {}) as BookEventBody;
+  if (
+    body.tickets !== undefined &&
+    body.ticketCount !== undefined &&
+    body.tickets !== body.ticketCount
+  ) {
+    res.status(400).json({ error: 'Conflicting tickets and ticketCount values provided' });
+    return;
+  }
+
+  const ticketCount = body.tickets !== undefined ? body.tickets : body.ticketCount;
   if (typeof ticketCount !== 'number' || !Number.isInteger(ticketCount) || ticketCount <= 0) {
-    res.status(400).json({ error: 'ticketCount must be a positive integer' });
+    res.status(400).json({ error: 'tickets must be a positive integer' });
     return;
   }
 

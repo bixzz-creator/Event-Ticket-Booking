@@ -51,3 +51,17 @@ export function createUser(input: CreateUserInput): PublicUser {
     role: 'user',
   };
 }
+
+export function createAdminUser(input: CreateUserInput): PublicUser {
+  const db = getDatabase();
+  const result = db
+    .prepare(`INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')`)
+    .run(input.name, input.email, input.passwordHash);
+
+  return {
+    id: Number(result.lastInsertRowid),
+    name: input.name,
+    email: input.email,
+    role: 'admin',
+  };
+}

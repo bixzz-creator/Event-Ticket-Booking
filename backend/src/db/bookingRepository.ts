@@ -112,18 +112,43 @@ export function createBookingAtomic(input: {
   return runTransaction.immediate();
 }
 
-export function listBookingsByUserId(userId: number): BookingRecord[] {
+export interface BookingWithEventRecord extends BookingRecord {
+  eventCode: string;
+  eventName: string;
+  venue: string;
+  category: string;
+  eventDateTime: string;
+}
+
+interface BookingWithEventDetailsRow extends BookingDbRow {
+  event_code: string;
+  event_name: string;
+  venue: string;
+  category: string;
+  event_date_time: string;
+}
+
+export function listBookingsByUserId(userId: number): BookingWithEventRecord[] {
   const db = getDatabase();
   const rows = db
     .prepare(
-      `SELECT id, user_id, event_id, ticket_count, total_price, booking_date, status
-       FROM bookings
-       WHERE user_id = ?
-       ORDER BY booking_date DESC, id DESC`
+      `SELECT b.id, b.user_id, b.event_id, b.ticket_count, b.total_price, b.booking_date, b.status,
+              e.event_code, e.name AS event_name, e.venue, e.category, e.event_date_time
+       FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       WHERE b.user_id = ?
+       ORDER BY b.booking_date DESC, b.id DESC`
     )
-    .all(userId) as BookingDbRow[];
+    .all(userId) as BookingWithEventDetailsRow[];
 
-  return rows.map(mapBookingRow);
+  return rows.map((row) => ({
+    ...mapBookingRow(row),
+    eventCode: row.event_code,
+    eventName: row.event_name,
+    venue: row.venue,
+    category: row.category,
+    eventDateTime: row.event_date_time,
+  }));
 }
 
 export function cancelBookingAtomic(input: {

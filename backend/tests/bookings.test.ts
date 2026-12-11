@@ -481,4 +481,118 @@ describe('Ticket Booking API (POST /api/events/:id/book & GET /api/bookings/me)'
     expect(eventsRes.status).toBe(200);
     expect(eventsRes.body.events[0].availableSeats).toBe(1);
   });
+
+  it('accepts the tickets field in the booking request body', async () => {
+    const app = createApp();
+    const admin = await createAuthUser(app, {
+      name: 'Admin',
+      email: 'admin@example.com',
+      isAdmin: true,
+    });
+    const customer = await createAuthUser(app, {
+      name: 'Alice',
+      email: 'alice@example.com',
+    });
+    const event = await createEventAsAdmin(app, admin.token, {
+      eventCode: 'EVT-TICKETS-FIELD',
+      ticketPrice: 40,
+      availableSeats: 8,
+    });
+
+    const res = await request(app)
+      .post(`/api/events/${event.id}/book`)
+      .set('Authorization', `Bearer ${customer.token}`)
+      .send({ tickets: 2 });
+
+    expect(res.status).toBe(201);
+    expect(res.body.booking).toMatchObject({
+      userId: customer.user.id,
+      eventId: event.id,
+      ticketCount: 2,
+      totalPrice: 80,
+      status: 'confirmed',
+    });
+  });
+
+  it('rejects conflicting tickets and ticketCount values without changing seats or bookings', async () => {
+    const app = createApp();
+    const admin = await createAuthUser(app, {
+      name: 'Admin',
+      email: 'admin@example.com',
+      isAdmin: true,
+    });
+    const customer = await createAuthUser(app, {
+      name: 'Alice',
+      email: 'alice@example.com',
+    });
+    const event = await createEventAsAdmin(app, admin.token, {
+      eventCode: 'EVT-CONFLICT-FIELD',
+      availableSeats: 6,
+    });
+
+    const res = await request(app)
+      .post(`/api/events/${event.id}/book`)
+      .set('Authorization', `Bearer ${customer.token}`)
+      .send({ tickets: 2, ticketCount: 3 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+
+    const eventsRes = await request(app)
+      .get('/api/events')
+      .set('Authorization', `Bearer ${customer.token}`);
+    expect(eventsRes.body.events[0].availableSeats).toBe(6);
+
+    const bookingsRes = await request(app)
+      .get('/api/bookings/me')
+      .set('Authorization', `Bearer ${customer.token}`);
+    expect(bookingsRes.status).toBe(200);
+    expect(bookingsRes.body.bookings).toEqual([]);
+  });
+
+  it('includes event details in GET /api/bookings/me responses', async () => {
+    const app = createApp();
+    const admin = await createAuthUser(app, {
+      name: 'Admin',
+      email: 'admin@example.com',
+      isAdmin: true,
+    });
+    const customer = await createAuthUser(app, {
+      name: 'Alice',
+      email: 'alice@example.com',
+    });
+    const event = await createEventAsAdmin(app, admin.token, {
+      eventCode: 'EVT-DETAILS-001',
+      name: 'Jazz Under the Stars',
+      venue: 'Riverside Amphitheater',
+      category: 'Music',
+      eventDateTime: '2027-10-15T19:30:00.000Z',
+      ticketPrice: 45,
+      availableSeats: 20,
+    });
+
+    const bookRes = await request(app)
+      .post(`/api/events/${event.id}/book`)
+      .set('Authorization', `Bearer ${customer.token}`)
+      .send({ tickets: 2 });
+    expect(bookRes.status).toBe(201);
+
+    const bookingsRes = await request(app)
+      .get('/api/bookings/me')
+      .set('Authorization', `Bearer ${customer.token}`);
+
+    expect(bookingsRes.status).toBe(200);
+    expect(bookingsRes.body.bookings).toHaveLength(1);
+    expect(bookingsRes.body.bookings[0]).toMatchObject({
+      eventId: event.id,
+      eventCode: 'EVT-DETAILS-001',
+      eventName: 'Jazz Under the Stars',
+      venue: 'Riverside Amphitheater',
+      category: 'Music',
+      eventDateTime: '2027-10-15T19:30:00.000Z',
+      ticketCount: 2,
+      totalPrice: 90,
+      status: 'confirmed',
+    });
+  });
 });
