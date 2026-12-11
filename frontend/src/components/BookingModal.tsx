@@ -32,8 +32,11 @@ import { calculateBookingTotal, formatInr, formatTicketPrice } from '../utils/cu
 import { formatEventDate } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
 import {
-  downloadTicketSouvenirPng,
+  buildBookingReference,
+  createTicketSaveLock,
+  describeSaveTicketOutcome,
   renderTicketSouvenirToCanvas,
+  saveTicketImage,
   type ShareableTicketData,
 } from '../utils/ticketShare';
 import { Button } from './Button';
@@ -75,6 +78,8 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
   const [soundMuted, setSoundMuted] = useState<boolean>(() => isCelebrationSoundMuted());
   const [showShareModal, setShowShareModal] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [isSavingTicket, setIsSavingTicket] = useState(false);
+  const saveLockRef = useRef(createTicketSaveLock());
 
   const media = getEventMedia(event.category);
 
@@ -193,21 +198,26 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
         venue: event.venue,
         eventDateTime: event.eventDateTime,
         ticketCount: confirmedBooking.ticketCount,
+        bookingReference: buildBookingReference(confirmedBooking.id),
+        status: confirmedBooking.status,
+        totalPrice: confirmedBooking.totalPrice,
       }
     : null;
 
   async function handleQuickSavePng() {
     if (!shareableData) return;
     setSaveNotice(null);
-    const dataUrl = await renderTicketSouvenirToCanvas(shareableData, {
-      imageUrl: media.imageUrl,
+    setIsSavingTicket(true);
+
+    const outcome = await saveLockRef.current.run(async () => {
+      const dataUrl = await renderTicketSouvenirToCanvas(shareableData, {
+        imageUrl: media.imageUrl,
+      });
+      return saveTicketImage(dataUrl, shareableData);
     });
-    const ok = downloadTicketSouvenirPng(dataUrl, shareableData.eventName);
-    setSaveNotice(
-      ok
-        ? 'Ticket souvenir saved as PNG.'
-        : 'Could not save PNG directly. Open Share Ticket for more options.'
-    );
+
+    setSaveNotice(describeSaveTicketOutcome(outcome).text);
+    setIsSavingTicket(false);
   }
 
   if (showShareModal && shareableData) {
@@ -399,10 +409,11 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
                 <Button
                   variant="secondary"
                   onClick={handleQuickSavePng}
+                  disabled={isSavingTicket}
                   className="h-11 w-full px-2 text-xs sm:px-3 sm:text-sm"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0 text-[#0D5C63]" aria-hidden="true" />
-                  Save Ticket
+                  {isSavingTicket ? 'Saving…' : 'Save Ticket'}
                 </Button>
               </div>
 

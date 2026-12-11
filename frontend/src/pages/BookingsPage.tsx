@@ -14,8 +14,11 @@ import { getMyBookingsApi } from '../services/bookingsApi';
 import { BookingWithEvent } from '../types/booking';
 import { getEventMedia } from '../utils/eventMedia';
 import {
-  downloadTicketSouvenirPng,
+  buildBookingReference,
+  createTicketSaveLock,
+  describeSaveTicketOutcome,
   renderTicketSouvenirToCanvas,
+  saveTicketImage,
   type ShareableTicketData,
 } from '../utils/ticketShare';
 
@@ -26,6 +29,9 @@ function toShareableTicketData(booking: BookingWithEvent): ShareableTicketData {
     venue: booking.venue,
     eventDateTime: booking.eventDateTime,
     ticketCount: booking.ticketCount,
+    bookingReference: buildBookingReference(booking.id),
+    status: booking.status,
+    totalPrice: booking.totalPrice,
   };
 }
 
@@ -39,6 +45,7 @@ export function BookingsPage() {
   const [bookingToCancel, setBookingToCancel] = useState<BookingWithEvent | null>(null);
   const [bookingToShare, setBookingToShare] = useState<BookingWithEvent | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const saveLockRef = useRef(createTicketSaveLock());
 
   const fetchBookings = useCallback(async (options?: { silent?: boolean }) => {
     const currentRequestId = ++requestIdRef.current;
@@ -79,15 +86,17 @@ export function BookingsPage() {
     if (booking.status !== 'confirmed') {
       return;
     }
-    const shareData = toShareableTicketData(booking);
-    const media = getEventMedia(booking.category);
-    const dataUrl = await renderTicketSouvenirToCanvas(shareData, { imageUrl: media.imageUrl });
-    const ok = downloadTicketSouvenirPng(dataUrl, shareData.eventName);
-    setToastMessage(
-      ok
-        ? 'Ticket souvenir saved as PNG.'
-        : 'Could not save PNG directly. Open Share Ticket for more options.'
-    );
+
+    const outcome = await saveLockRef.current.run(async () => {
+      const shareData = toShareableTicketData(booking);
+      const media = getEventMedia(booking.category);
+      const dataUrl = await renderTicketSouvenirToCanvas(shareData, {
+        imageUrl: media.imageUrl,
+      });
+      return saveTicketImage(dataUrl, shareData);
+    });
+
+    setToastMessage(describeSaveTicketOutcome(outcome).text);
   }
 
   const confirmedCount = bookings.filter((b) => b.status === 'confirmed').length;

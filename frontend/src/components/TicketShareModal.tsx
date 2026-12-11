@@ -10,13 +10,16 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { formatInr } from '../utils/currency';
 import { formatEventDate } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
 import {
   buildWhatsAppShareUrl,
   copyTicketDetails,
-  downloadTicketSouvenirPng,
+  createTicketSaveLock,
+  describeSaveTicketOutcome,
   renderTicketSouvenirToCanvas,
+  saveTicketImage,
   shareTicketSouvenir,
   type ShareableTicketData,
 } from '../utils/ticketShare';
@@ -33,8 +36,10 @@ interface TicketShareModalProps {
 
 export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps) {
   const isLockedRef = useRef(false);
+  const saveLockRef = useRef(createTicketSaveLock());
   const [pngDataUrl, setPngDataUrl] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'info' | 'success' | 'error';
     text: string;
@@ -53,6 +58,12 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
       .then((url) => {
         if (active) {
           setPngDataUrl(url);
+          if (!url) {
+            setFeedback({
+              type: 'error',
+              text: 'Could not generate the ticket image. You can still copy details or share via WhatsApp.',
+            });
+          }
         }
       })
       .finally(() => {
@@ -88,23 +99,21 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
 
   async function handleSavePng() {
     setFeedback(null);
-    let url = pngDataUrl;
-    if (!url) {
-      url = await renderTicketSouvenirToCanvas(ticketData, { imageUrl: media.imageUrl });
-      if (url) {
-        setPngDataUrl(url);
-      }
-    }
+    setIsSaving(true);
 
-    const ok = downloadTicketSouvenirPng(url, ticketData.eventName);
-    if (ok) {
-      setFeedback({ type: 'success', text: 'Ticket souvenir image saved as PNG.' });
-    } else {
-      setFeedback({
-        type: 'error',
-        text: 'Image download is unavailable in this browser. You can copy the event details below.',
-      });
-    }
+    const outcome = await saveLockRef.current.run(async () => {
+      let url = pngDataUrl;
+      if (!url) {
+        url = await renderTicketSouvenirToCanvas(ticketData, { imageUrl: media.imageUrl });
+        if (url) {
+          setPngDataUrl(url);
+        }
+      }
+      return saveTicketImage(url, ticketData);
+    });
+
+    setFeedback(describeSaveTicketOutcome(outcome));
+    setIsSaving(false);
   }
 
   async function handleCopy() {
@@ -141,8 +150,8 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
             Share Ticket
           </DisplayHeading>
           <p className="mt-1.5 text-sm text-[#555861]">
-            Preview and share your event summary. Private booking references and account details are
-            never included.
+            Preview, save, or share your event souvenir. Emails, passwords, and login tokens are never
+            included.
           </p>
         </div>
 
@@ -196,6 +205,22 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
                   <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
                   <dd>{formatEventDate(ticketData.eventDateTime)}</dd>
                 </div>
+                {ticketData.bookingReference && (
+                  <div className="flex items-start gap-2">
+                    <Ticket className="mt-0.5 h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
+                    <dd>
+                      Ref {ticketData.bookingReference}
+                      {ticketData.status ? ` · ${ticketData.status}` : ''}
+                    </dd>
+                  </div>
+                )}
+                {typeof ticketData.totalPrice === 'number' && (
+                  <div className="flex items-start gap-2">
+                    <dd className="font-semibold text-[#121316]">
+                      Total {formatInr(ticketData.totalPrice)}
+                    </dd>
+                  </div>
+                )}
                 <div className="flex items-start gap-2">
                   <Ticket className="mt-0.5 h-4 w-4 shrink-0 text-[#0D5C63]" aria-hidden="true" />
                   <dd className="font-semibold text-[#0D5C63]">{seatLabel}</dd>
@@ -235,11 +260,11 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
         <Button
           variant="primary"
           onClick={handleSavePng}
-          disabled={isGenerating}
+          disabled={isGenerating || isSaving}
           className="w-full"
         >
           <Download className="h-4 w-4" aria-hidden="true" />
-          Save Ticket PNG
+          {isSaving ? 'Saving…' : 'Save Ticket PNG'}
         </Button>
 
         <Button variant="secondary" onClick={handleCopy} className="w-full">

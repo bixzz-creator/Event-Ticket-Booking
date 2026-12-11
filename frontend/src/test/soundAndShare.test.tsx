@@ -219,17 +219,21 @@ describe('Ticket Sharing, Souvenir Summary & Sensitive Data Protection', () => {
       venue: 'Grand Symphony Hall',
       eventDateTime: '2027-08-20T19:30:00.000Z',
       ticketCount: 2,
+      bookingReference: 'EH-501',
+      status: 'confirmed',
+      totalPrice: 190,
     });
 
     expect(text).toContain('Midnight Symphony at Grand Hall');
     expect(text).toContain('Grand Symphony Hall');
     expect(text).toContain('2 tickets');
+    expect(text).toContain('EH-501');
     expect(text.toLowerCase()).toContain('not a transferable admission ticket');
 
-    // Must never contain emails, JWTs, or private booking IDs
+    // Must never contain emails, JWTs, or passwords
     expect(text).not.toContain('@');
     expect(text).not.toContain('Bearer');
-    expect(text).not.toContain('#501');
+    expect(text).not.toContain('password');
 
     const waUrl = buildWhatsAppShareUrl({
       eventName: 'Midnight Symphony at Grand Hall',
@@ -237,6 +241,9 @@ describe('Ticket Sharing, Souvenir Summary & Sensitive Data Protection', () => {
       venue: 'Grand Symphony Hall',
       eventDateTime: '2027-08-20T19:30:00.000Z',
       ticketCount: 2,
+      bookingReference: 'EH-501',
+      status: 'confirmed',
+      totalPrice: 190,
     });
     expect(waUrl.startsWith('https://wa.me/?text=')).toBe(true);
   });
@@ -333,11 +340,11 @@ describe('Ticket Sharing, Souvenir Summary & Sensitive Data Protection', () => {
       expect.stringContaining('https://wa.me/?text=')
     );
 
-    // Ensure sensitive user data & private booking reference are NOT inside the share preview
+    // Public booking reference is allowed; emails and JWTs must never appear
     const previewText = within(shareDialog).getByTestId('ticket-share-preview').textContent ?? '';
+    expect(previewText).toContain('EH-901');
     expect(previewText).not.toContain('alice.private@example.com');
     expect(previewText).not.toContain('secret-jwt-token');
-    expect(previewText).not.toContain('#901');
 
     // Copy details works cleanly
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
@@ -349,7 +356,8 @@ describe('Ticket Sharing, Souvenir Summary & Sensitive Data Protection', () => {
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledTimes(1);
     });
+    expect(String(writeTextMock.mock.calls[0][0])).toContain('EH-901');
     expect(String(writeTextMock.mock.calls[0][0])).not.toContain('alice.private@example.com');
-    expect(String(writeTextMock.mock.calls[0][0])).not.toContain('#901');
+    expect(String(writeTextMock.mock.calls[0][0])).not.toContain('secret-jwt-token');
   });
 });
