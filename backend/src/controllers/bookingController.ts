@@ -1,5 +1,9 @@
 import { Response } from 'express';
-import { createBookingAtomic, listBookingsByUserId } from '../db/bookingRepository';
+import {
+  cancelBookingAtomic,
+  createBookingAtomic,
+  listBookingsByUserId,
+} from '../db/bookingRepository';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { parsePositiveId } from '../utils/params';
 
@@ -63,5 +67,47 @@ export function getMyBookingsHandler(req: AuthenticatedRequest, res: Response): 
     res.status(200).json({ bookings });
   } catch {
     res.status(500).json({ error: 'Failed to load bookings' });
+  }
+}
+
+export function cancelBookingHandler(req: AuthenticatedRequest, res: Response): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+
+  const bookingId = parsePositiveId(req.params.id);
+  if (bookingId === null) {
+    res.status(400).json({ error: 'Invalid booking ID' });
+    return;
+  }
+
+  try {
+    const result = cancelBookingAtomic({
+      bookingId,
+      userId: req.user.id,
+      nowUtcIso: new Date().toISOString(),
+    });
+
+    if (!result.ok) {
+      if (result.reason === 'not_found') {
+        res.status(404).json({ error: 'Booking not found' });
+        return;
+      }
+      if (result.reason === 'forbidden') {
+        res.status(403).json({ error: 'You can only cancel your own bookings' });
+        return;
+      }
+      if (result.reason === 'event_started') {
+        res.status(400).json({ error: 'Cannot cancel a booking after the event has started' });
+        return;
+      }
+      res.status(409).json({ error: 'Booking is already cancelled' });
+      return;
+    }
+
+    res.status(200).json({ booking: result.booking });
+  } catch {
+    res.status(500).json({ error: 'Failed to cancel booking' });
   }
 }

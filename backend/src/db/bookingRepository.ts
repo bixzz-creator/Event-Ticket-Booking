@@ -33,6 +33,14 @@ export type CreateBookingResult =
   | { ok: true; booking: BookingRecord }
   | { ok: false; reason: 'not_found' | 'past_event' | 'insufficient_seats' };
 
+export type CancelBookingResult =
+  | { ok: true; booking: BookingRecord }
+  | { ok: false; reason: 'not_found' | 'forbidden' | 'already_cancelled' | 'event_started' };
+
+interface BookingWithEventDateRow extends BookingDbRow {
+  event_date_time: string;
+}
+
 function mapBookingRow(row: BookingDbRow): BookingRecord {
   return {
     id: row.id,
@@ -116,4 +124,68 @@ export function listBookingsByUserId(userId: number): BookingRecord[] {
     .all(userId) as BookingDbRow[];
 
   return rows.map(mapBookingRow);
+}
+
+export function cancelBookingAtomic(input: {
+  bookingId: number;
+  userId: number;
+  nowUtcIso: string;
+}): CancelBookingResult {
+  const db = getDatabase();
+
+  const runTransaction = db.transaction((): CancelBookingResult => {
+    const row = db
+      .prepare(
+        `SELECT b.id, b.user_id, b.event_id, b.ticket_count, b.total_price, b.booking_date, b.status,
+                e.event_date_time
+         FROM bookings b
+         JOIN events e ON e.id = b.event_id
+         WHERE b.id = ?`
+      )
+      .get(input.bookingId) as BookingWithEventDateRow | undefined;
+
+    if (!row) {
+      return { ok: false, reason: 'not_found' };
+    }
+
+    if (row.user_id !== input.userId) {
+      return { ok: false, reason: 'forbidden' };
+    }
+
+    if (row.status !== 'confirmed') {
+      return { ok: false, reason: 'already_cancelled' };
+    }
+
+    if (row.event_date_time <= input.nowUtcIso) {
+      return { ok: false, reason: 'event_started' };
+    }
+
+    const bookingUpdate = db
+      .prepare(
+        `UPDATE bookings
+         SET status = 'cancelled'
+         WHERE id = ? AND status = 'confirmed'`
+      )
+      .run(input.bookingId);
+
+    if (bookingUpdate.changes === 0) {
+      return { ok: false, reason: 'already_cancelled' };
+    }
+
+    db.prepare(
+      `UPDATE events
+       SET available_seats = available_seats + ?
+       WHERE id = ?`
+    ).run(row.ticket_count, row.event_id);
+
+    return {
+      ok: true,
+      booking: {
+        ...mapBookingRow(row),
+        status: 'cancelled',
+      },
+    };
+  });
+
+  return runTransaction.immediate();
 }

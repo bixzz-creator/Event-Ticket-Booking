@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import {
+  addEventSeats,
   createEvent,
   deleteEvent,
   EventInput,
@@ -94,13 +95,29 @@ function validateEventPayload(body: unknown): ValidationResult {
   };
 }
 
+function getSqliteError(error: unknown): { code?: unknown; message?: unknown } | null {
+  if (typeof error !== 'object' || error === null) {
+    return null;
+  }
+  return error as { code?: unknown; message?: unknown };
+}
+
 function isUniqueConstraintError(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'SQLITE_CONSTRAINT_UNIQUE';
+  return getSqliteError(error)?.code === 'SQLITE_CONSTRAINT_UNIQUE';
 }
 
 function isForeignKeyConstraintError(error: unknown): boolean {
+  const sqliteError = getSqliteError(error);
+  if (!sqliteError) {
+    return false;
+  }
+  if (sqliteError.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+    return true;
+  }
   return (
-    error instanceof Error && 'code' in error && error.code === 'SQLITE_CONSTRAINT_FOREIGNKEY'
+    sqliteError.code === 'SQLITE_CONSTRAINT_TRIGGER' &&
+    typeof sqliteError.message === 'string' &&
+    sqliteError.message.includes('FOREIGN KEY')
   );
 }
 
@@ -326,5 +343,35 @@ export function deleteEventHandler(req: Request, res: Response): void {
       return;
     }
     res.status(500).json({ error: 'Failed to delete event' });
+  }
+}
+
+interface AddSeatsRequestBody {
+  seats?: unknown;
+}
+
+export function addEventSeatsHandler(req: Request, res: Response): void {
+  const eventId = parsePositiveId(req.params.id);
+  if (eventId === null) {
+    res.status(400).json({ error: 'Invalid event ID' });
+    return;
+  }
+
+  const { seats } = (req.body ?? {}) as AddSeatsRequestBody;
+  if (typeof seats !== 'number' || !Number.isInteger(seats) || seats <= 0) {
+    res.status(400).json({ error: 'seats must be a positive integer' });
+    return;
+  }
+
+  try {
+    const updatedEvent = addEventSeats(eventId, seats);
+    if (!updatedEvent) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+
+    res.status(200).json({ event: updatedEvent });
+  } catch {
+    res.status(500).json({ error: 'Failed to add seats' });
   }
 }

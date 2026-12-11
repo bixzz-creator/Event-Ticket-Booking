@@ -190,3 +190,20 @@ export function deleteEvent(id: number): boolean {
   const result = db.prepare('DELETE FROM events WHERE id = ?').run(id);
   return result.changes > 0;
 }
+
+export function addEventSeats(id: number, seatsToAdd: number): EventRecord | undefined {
+  const db = getDatabase();
+  const result = db
+    .prepare(
+      `UPDATE events
+       SET available_seats = available_seats + ?
+       WHERE id = ?`
+    )
+    .run(seatsToAdd, id);
+
+  if (result.changes === 0) {
+    return undefined;
+  }
+
+  return findEventById(id);
+}
