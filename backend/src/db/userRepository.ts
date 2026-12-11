@@ -31,6 +31,13 @@ export function findUserByEmail(email: string): UserRecord | undefined {
     .get(email) as UserRecord | undefined;
 }
 
+export function findUserById(id: number): PublicUser | undefined {
+  const db = getDatabase();
+  return db
+    .prepare('SELECT id, name, email, role FROM users WHERE id = ?')
+    .get(id) as PublicUser | undefined;
+}
+
 export function createUser(input: CreateUserInput): PublicUser {
   const db = getDatabase();
   const result = db

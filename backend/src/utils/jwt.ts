@@ -21,3 +21,23 @@ export function signAuthToken(payload: AuthTokenPayload): string {
     expiresIn,
   });
 }
+
+export function verifyAuthToken(token: string): AuthTokenPayload {
+  const decoded = jwt.verify(token, getJwtSecret(), {
+    algorithms: ['HS256'],
+  });
+
+  if (
+    typeof decoded !== 'object' ||
+    decoded === null ||
+    typeof decoded.userId !== 'number' ||
+    (decoded.role !== 'user' && decoded.role !== 'admin')
+  ) {
+    throw new Error('Invalid token payload');
+  }
+
+  return {
+    userId: decoded.userId,
+    role: decoded.role,
+  };
+}
