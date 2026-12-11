@@ -4,6 +4,10 @@ import { createEvent, EventInput, findEventByCode } from '../db/eventRepository'
 
 dotenv.config();
 
+/**
+ * Demo catalogue priced in Indian Rupees (INR).
+ * Seed only creates missing DEMO-* rows — it never updates existing rows or bookings.
+ */
 const DEMO_EVENTS: EventInput[] = [
   {
     eventCode: 'DEMO-MUS-001',
@@ -11,7 +15,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Harbor Jazz Club',
     category: 'Music',
     eventDateTime: '2027-04-12T20:00:00.000Z',
-    ticketPrice: 35,
+    ticketPrice: 1499,
     availableSeats: 60,
   },
   {
@@ -20,7 +24,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Metro Convention Center',
     category: 'Technology',
     eventDateTime: '2027-05-03T09:00:00.000Z',
-    ticketPrice: 199,
+    ticketPrice: 2999,
     availableSeats: 250,
   },
   {
@@ -29,7 +33,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'National Stadium',
     category: 'Sports',
     eventDateTime: '2027-05-18T17:30:00.000Z',
-    ticketPrice: 85,
+    ticketPrice: 1999,
     availableSeats: 400,
   },
   {
@@ -38,7 +42,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Laugh Factory Downtown',
     category: 'Comedy',
     eventDateTime: '2027-06-05T21:00:00.000Z',
-    ticketPrice: 28,
+    ticketPrice: 799,
     availableSeats: 95,
   },
   {
@@ -47,7 +51,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Royal Opera House',
     category: 'Theater',
     eventDateTime: '2027-06-22T19:30:00.000Z',
-    ticketPrice: 145,
+    ticketPrice: 1499,
     availableSeats: 120,
   },
   {
@@ -56,7 +60,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Waterfront Pavilion',
     category: 'Food & Drink',
     eventDateTime: '2027-07-10T12:00:00.000Z',
-    ticketPrice: 15,
+    ticketPrice: 499,
     availableSeats: 300,
   },
   {
@@ -65,7 +69,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Modern Art Museum',
     category: 'Art',
     eventDateTime: '2027-07-28T11:00:00.000Z',
-    ticketPrice: 22.5,
+    ticketPrice: 399,
     availableSeats: 150,
   },
   {
@@ -74,7 +78,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Skyline Conference Center',
     category: 'Business',
     eventDateTime: '2027-08-14T08:30:00.000Z',
-    ticketPrice: 240,
+    ticketPrice: 4999,
     availableSeats: 80,
   },
   {
@@ -83,7 +87,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'City Arena',
     category: 'Music',
     eventDateTime: '2027-09-02T19:00:00.000Z',
-    ticketPrice: 120,
+    ticketPrice: 3499,
     availableSeats: 0,
   },
   {
@@ -92,7 +96,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Grand Theater',
     category: 'Film',
     eventDateTime: '2027-09-19T18:30:00.000Z',
-    ticketPrice: 18,
+    ticketPrice: 349,
     availableSeats: 110,
   },
   {
@@ -101,7 +105,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Botanical Gardens',
     category: 'Wellness',
     eventDateTime: '2027-10-08T06:30:00.000Z',
-    ticketPrice: 0,
+    ticketPrice: 299,
     availableSeats: 75,
   },
   {
@@ -110,7 +114,7 @@ const DEMO_EVENTS: EventInput[] = [
     venue: 'Tech Hub Auditorium',
     category: 'Technology',
     eventDateTime: '2027-11-11T10:00:00.000Z',
-    ticketPrice: 65,
+    ticketPrice: 1999,
     availableSeats: 45,
   },
 ];
