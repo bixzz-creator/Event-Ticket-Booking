@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { Calendar, Clock, MapPin, Receipt, Ticket, XCircle } from 'lucide-react';
 import { BookingWithEvent } from '../types/booking';
-import { formatEventDate } from '../utils/dateFormat';
+import { formatEventDate, hasEventStarted } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
 import { EventImage } from './EventImage';
 
@@ -22,7 +22,7 @@ export function BookingTicketCard({
   const media = getEventMedia(booking.category);
 
   const isConfirmed = booking.status === 'confirmed';
-  const isEventStarted = new Date(booking.eventDateTime).getTime() <= Date.now();
+  const isEventStarted = hasEventStarted(booking.eventDateTime);
   const canCancel = isConfirmed && !isEventStarted;
 
   const statusBadgeClass = isConfirmed
@@ -122,7 +122,7 @@ export function BookingTicketCard({
           <div className="mt-5 flex items-center gap-2 text-xs text-zinc-500">
             <Receipt className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
             <span className="font-mono uppercase tracking-wider">
-              Verified Digital Pass · EventHub
+              Booking Summary · Present Reference at Venue
             </span>
           </div>
         </div>
@@ -168,18 +168,20 @@ export function BookingTicketCard({
               </div>
             </div>
 
-            {/* Decorative Digital Pass Barcode */}
-            <div
-              aria-hidden="true"
-              className="flex h-8 items-stretch justify-between gap-[3px] rounded-lg border border-white/5 bg-black/50 px-3 py-1.5 opacity-60"
-            >
-              {BARCODE_WIDTHS.map((width, barIndex) => (
-                <span
-                  key={barIndex}
-                  className="rounded-xs bg-zinc-400"
-                  style={{ width: `${width * 2}px` }}
-                />
-              ))}
+            {/* Purely decorative ticket-stub motif (not a scannable admission barcode) */}
+            <div aria-hidden="true" className="space-y-1">
+              <div className="flex h-7 items-stretch justify-between gap-[3px] rounded-lg border border-white/5 bg-black/50 px-3 py-1.5 opacity-45">
+                {BARCODE_WIDTHS.map((width, barIndex) => (
+                  <span
+                    key={barIndex}
+                    className="rounded-xs bg-zinc-500"
+                    style={{ width: `${width * 2}px` }}
+                  />
+                ))}
+              </div>
+              <p className="text-center font-mono text-[10px] uppercase tracking-widest text-zinc-600">
+                Decorative Stub · Non-Scannable
+              </p>
             </div>
           </div>
 

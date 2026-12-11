@@ -1,19 +1,17 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { getErrorMessage } from '../services/api';
 import { cancelBookingApi } from '../services/bookingsApi';
 import { BookingWithEvent } from '../types/booking';
-import { formatEventDate } from '../utils/dateFormat';
+import { formatEventDate, hasEventStarted } from '../utils/dateFormat';
 
 interface CancelBookingModalProps {
   booking: BookingWithEvent;
   onClose: () => void;
   onCancelSuccess: () => Promise<void> | void;
 }
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function CancelBookingModal({
   booking,
@@ -23,7 +21,6 @@ export function CancelBookingModal({
   const prefersReducedMotion = useReducedMotion();
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusedRef = useRef<HTMLElement | null>(null);
   const isSubmittingRef = useRef(false);
   const hasCancelledRef = useRef(false);
 
@@ -32,64 +29,24 @@ export function CancelBookingModal({
   const [refreshWarning, setRefreshWarning] = useState('');
   const [isCancelled, setIsCancelled] = useState(false);
 
-  useEffect(() => {
-    previousFocusedRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    dialogRef.current?.focus();
-
-    function handleKeyDown(keyboardEvent: KeyboardEvent) {
-      if (keyboardEvent.key === 'Escape') {
-        if (!isSubmittingRef.current) {
-          keyboardEvent.preventDefault();
-          onClose();
-        }
-        return;
-      }
-
-      if (keyboardEvent.key !== 'Tab' || !dialogRef.current) {
-        return;
-      }
-
-      const focusableElements = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-      );
-
-      if (focusableElements.length === 0) {
-        keyboardEvent.preventDefault();
-        return;
-      }
-
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
-      const activeElement = document.activeElement;
-
-      if (keyboardEvent.shiftKey) {
-        if (activeElement === firstElement || activeElement === dialogRef.current) {
-          keyboardEvent.preventDefault();
-          lastElement.focus();
-        }
-      } else if (activeElement === lastElement) {
-        keyboardEvent.preventDefault();
-        firstElement.focus();
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (previousFocusedRef.current?.isConnected) {
-        previousFocusedRef.current.focus();
-      }
-    };
-  }, [onClose]);
+  useAccessibleDialog({
+    dialogRef,
+    isLockedRef: isSubmittingRef,
+    onClose,
+  });
 
   async function handleConfirmCancel() {
     if (isSubmittingRef.current || hasCancelledRef.current) {
+      return;
+    }
+
+    if (booking.status !== 'confirmed') {
+      setErrorMessage('This booking has already been cancelled.');
+      return;
+    }
+
+    if (hasEventStarted(booking.eventDateTime)) {
+      setErrorMessage('Cannot cancel a booking after the event has started.');
       return;
     }
 
@@ -103,6 +60,7 @@ export function CancelBookingModal({
       hasCancelledRef.current = true;
       setIsCancelled(true);
 
+      // Isolate list refresh so a refresh failure never marks a successful cancellation as failed
       try {
         await onCancelSuccess();
       } catch {

@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { Calendar, MapPin, Ticket, Users } from 'lucide-react';
 import { EventItem } from '../types/event';
-import { formatEventDate } from '../utils/dateFormat';
+import { formatEventDate, hasEventStarted } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
 import { EventImage } from './EventImage';
 
@@ -15,7 +15,7 @@ export function EventCard({ event, index, onBookClick }: EventCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const media = getEventMedia(event.category);
 
-  const isStarted = new Date(event.eventDateTime).getTime() <= Date.now();
+  const isStarted = hasEventStarted(event.eventDateTime);
   const isSoldOut = event.availableSeats <= 0;
   const isBookingDisabled = isStarted || isSoldOut;
 

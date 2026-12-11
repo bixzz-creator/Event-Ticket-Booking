@@ -11,8 +11,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { getErrorMessage } from '../services/api';
 import { bookEventTicketsApi } from '../services/bookingsApi';
 import { BookingRecord } from '../types/booking';
@@ -26,9 +27,6 @@ interface BookingModalProps {
   onClose: () => void;
   onBookingSuccess: () => Promise<void> | void;
 }
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function validateTicketQuantity(
   rawValue: string,
@@ -77,7 +75,6 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
   const navigate = useNavigate();
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusedRef = useRef<HTMLElement | null>(null);
   const isSubmittingRef = useRef(false);
   const hasConfirmedRef = useRef(false);
 
@@ -98,62 +95,11 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
     parsedQuantity >= 1 &&
     parsedQuantity < event.availableSeats;
 
-  // Focus management, focus trap, Escape handling, and background scroll lock
-  useEffect(() => {
-    previousFocusedRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    dialogRef.current?.focus();
-
-    function handleKeyDown(keyboardEvent: KeyboardEvent) {
-      if (keyboardEvent.key === 'Escape') {
-        if (!isSubmittingRef.current) {
-          keyboardEvent.preventDefault();
-          onClose();
-        }
-        return;
-      }
-
-      if (keyboardEvent.key !== 'Tab' || !dialogRef.current) {
-        return;
-      }
-
-      const focusableElements = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-      );
-
-      if (focusableElements.length === 0) {
-        keyboardEvent.preventDefault();
-        return;
-      }
-
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
-      const activeElement = document.activeElement;
-
-      if (keyboardEvent.shiftKey) {
-        if (activeElement === firstElement || activeElement === dialogRef.current) {
-          keyboardEvent.preventDefault();
-          lastElement.focus();
-        }
-      } else if (activeElement === lastElement) {
-        keyboardEvent.preventDefault();
-        firstElement.focus();
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (previousFocusedRef.current?.isConnected) {
-        previousFocusedRef.current.focus();
-      }
-    };
-  }, [onClose]);
+  useAccessibleDialog({
+    dialogRef,
+    isLockedRef: isSubmittingRef,
+    onClose,
+  });
 
   function handleDecrease() {
     if (!canDecrease) {
