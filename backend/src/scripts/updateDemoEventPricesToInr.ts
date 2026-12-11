@@ -8,25 +8,15 @@
  *
  * Run manually: npx tsx src/scripts/updateDemoEventPricesToInr.ts
  */
-import dotenv from 'dotenv';
+import { loadEnv } from '../config/loadEnv';
+import { DEMO_EVENTS } from '../data/demoEvents';
 import { closeDatabase, getDatabase } from '../db/database';
 
-dotenv.config();
+loadEnv();
 
-const DEMO_INR_PRICES: Record<string, number> = {
-  'DEMO-MUS-001': 1499, // Midnight Jazz Sessions
-  'DEMO-TECH-002': 2999, // Cloud & AI Builders Summit
-  'DEMO-SPT-003': 1999, // City Championship Cup Final
-  'DEMO-COM-004': 799, // Saturday Stand-Up Live
-  'DEMO-THT-005': 1499, // The Phantom Symphony
-  'DEMO-FOD-006': 499, // Artisan Street Food Festival
-  'DEMO-ART-007': 399, // Modern Light & Sculpture Expo
-  'DEMO-BUS-008': 4999, // Founders & Product Leadership Forum
-  'DEMO-MUS-009': 3499, // Electric Horizon Arena Tour
-  'DEMO-FLM-010': 349, // Independent Cinema Premiere Night
-  'DEMO-WEL-011': 299, // Sunrise Yoga in the Park
-  'DEMO-TECH-012': 1999, // Full-Stack Engineering Workshop
-};
+const DEMO_INR_PRICES: Record<string, number> = Object.fromEntries(
+  DEMO_EVENTS.map((event) => [event.eventCode, event.ticketPrice])
+);
 
 function updateDemoEventPricesToInr(): void {
   try {

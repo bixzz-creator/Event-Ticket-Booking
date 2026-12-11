@@ -1,8 +1,8 @@
-import dotenv from 'dotenv';
 import { Pool, type PoolClient } from 'pg';
+import { loadEnv } from '../../src/config/loadEnv';
 import { createPostgresPool } from '../../src/db/postgres/client';
 
-dotenv.config();
+loadEnv();
 
 export const REQUIRED_TEST_DATABASE_NAME = 'eventhub_test';
 

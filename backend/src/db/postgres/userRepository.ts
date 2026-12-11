@@ -44,6 +44,20 @@ export async function createUser(
   return mapPublicUser(result.rows[0]);
 }
 
+export async function createAdminUser(
+  db: PostgresExecutor,
+  input: { name: string; email: string; passwordHash: string }
+): Promise<PublicUser> {
+  const result = await db.query<UserRow>(
+    `INSERT INTO users (name, email, password_hash, role)
+     VALUES ($1, $2, $3, 'admin')
+     RETURNING id, name, email, role`,
+    [input.name, input.email, input.passwordHash]
+  );
+
+  return mapPublicUser(result.rows[0]);
+}
+
 export async function findUserByEmail(
   db: PostgresExecutor,
   email: string
