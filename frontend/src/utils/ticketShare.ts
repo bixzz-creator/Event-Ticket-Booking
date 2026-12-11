@@ -32,6 +32,28 @@ export function buildBookingReference(bookingId: number): string {
   return `EH-${bookingId}`;
 }
 
+export function createShareableTicketData(input: {
+  eventName: string;
+  category: string;
+  venue: string;
+  eventDateTime: string;
+  ticketCount: number;
+  bookingId: number;
+  status: string;
+  totalPrice: number;
+}): ShareableTicketData {
+  return {
+    eventName: input.eventName,
+    category: input.category,
+    venue: input.venue,
+    eventDateTime: input.eventDateTime,
+    ticketCount: input.ticketCount,
+    bookingReference: buildBookingReference(input.bookingId),
+    status: input.status,
+    totalPrice: input.totalPrice,
+  };
+}
+
 export function buildShareableTicketText(data: ShareableTicketData): string {
   const seatLabel = `${data.ticketCount} ${data.ticketCount === 1 ? 'ticket' : 'tickets'}`;
   const formattedDate = formatEventDate(data.eventDateTime);

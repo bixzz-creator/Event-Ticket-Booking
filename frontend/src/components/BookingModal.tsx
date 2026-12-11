@@ -32,7 +32,7 @@ import { calculateBookingTotal, formatInr, formatTicketPrice } from '../utils/cu
 import { formatEventDate } from '../utils/dateFormat';
 import { getEventMedia } from '../utils/eventMedia';
 import {
-  buildBookingReference,
+  createShareableTicketData,
   createTicketSaveLock,
   describeSaveTicketOutcome,
   renderTicketSouvenirToCanvas,
@@ -192,16 +192,16 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
   }
 
   const shareableData: ShareableTicketData | null = confirmedBooking
-    ? {
+    ? createShareableTicketData({
         eventName: event.name,
         category: event.category,
         venue: event.venue,
         eventDateTime: event.eventDateTime,
         ticketCount: confirmedBooking.ticketCount,
-        bookingReference: buildBookingReference(confirmedBooking.id),
+        bookingId: confirmedBooking.id,
         status: confirmedBooking.status,
         totalPrice: confirmedBooking.totalPrice,
-      }
+      })
     : null;
 
   async function handleQuickSavePng() {

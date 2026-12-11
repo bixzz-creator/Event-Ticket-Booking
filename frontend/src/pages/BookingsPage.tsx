@@ -14,7 +14,7 @@ import { getMyBookingsApi } from '../services/bookingsApi';
 import { BookingWithEvent } from '../types/booking';
 import { getEventMedia } from '../utils/eventMedia';
 import {
-  buildBookingReference,
+  createShareableTicketData,
   createTicketSaveLock,
   describeSaveTicketOutcome,
   renderTicketSouvenirToCanvas,
@@ -23,16 +23,16 @@ import {
 } from '../utils/ticketShare';
 
 function toShareableTicketData(booking: BookingWithEvent): ShareableTicketData {
-  return {
+  return createShareableTicketData({
     eventName: booking.eventName,
     category: booking.category,
     venue: booking.venue,
     eventDateTime: booking.eventDateTime,
     ticketCount: booking.ticketCount,
-    bookingReference: buildBookingReference(booking.id),
+    bookingId: booking.id,
     status: booking.status,
     totalPrice: booking.totalPrice,
-  };
+  });
 }
 
 export function BookingsPage() {
