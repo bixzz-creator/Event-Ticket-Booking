@@ -361,7 +361,6 @@ describe('Event Management API (/api/events)', () => {
       ['negative price', { ...validEvent, ticketPrice: -10 }],
       ['non-numeric price', { ...validEvent, ticketPrice: 'fifty' }],
       ['negative seats', { ...validEvent, availableSeats: -5 }],
-      ['zero seats', { ...validEvent, availableSeats: 0 }],
       ['non-integer seats', { ...validEvent, availableSeats: 12.5 }],
       ['non-numeric seats', { ...validEvent, availableSeats: 'hundred' }],
     ])('rejects creation with %s', async (_label, payload) => {
@@ -379,6 +378,30 @@ describe('Event Management API (/api/events)', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBeDefined();
+    });
+
+    it('allows zero available seats for sold-out events', async () => {
+      const app = createApp();
+      const adminToken = await createAuthUser(app, {
+        name: 'Admin User',
+        email: 'admin@example.com',
+        isAdmin: true,
+      });
+
+      const soldOutEvent: EventPayload = {
+        ...validEvent,
+        eventCode: 'EVT-SOLDOUT-001',
+        availableSeats: 0,
+      };
+
+      const res = await request(app)
+        .post('/api/events')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(soldOutEvent);
+
+      expect(res.status).toBe(201);
+      expect(res.body.event).toMatchObject(soldOutEvent);
+      expect(res.body.event.availableSeats).toBe(0);
     });
   });
 

@@ -1,0 +1,192 @@
+import { Request, Response } from 'express';
+import {
+  createEvent,
+  deleteEvent,
+  EventInput,
+  findEventByCode,
+  findEventById,
+  listUpcomingEvents,
+  updateEvent,
+} from '../db/eventRepository';
+
+interface EventRequestBody {
+  eventCode?: unknown;
+  name?: unknown;
+  venue?: unknown;
+  category?: unknown;
+  eventDateTime?: unknown;
+  ticketPrice?: unknown;
+  availableSeats?: unknown;
+}
+
+type ValidationResult =
+  | { valid: true; data: EventInput }
+  | { valid: false; error: string };
+
+function validateEventPayload(body: unknown): ValidationResult {
+  const {
+    eventCode,
+    name,
+    venue,
+    category,
+    eventDateTime,
+    ticketPrice,
+    availableSeats,
+  } = (body ?? {}) as EventRequestBody;
+
+  if (
+    typeof eventCode !== 'string' ||
+    typeof name !== 'string' ||
+    typeof venue !== 'string' ||
+    typeof category !== 'string' ||
+    typeof eventDateTime !== 'string'
+  ) {
+    return {
+      valid: false,
+      error: 'Event code, name, venue, category, and date/time are required',
+    };
+  }
+
+  const trimmedCode = eventCode.trim();
+  const trimmedName = name.trim();
+  const trimmedVenue = venue.trim();
+  const trimmedCategory = category.trim();
+  const trimmedDateTime = eventDateTime.trim();
+
+  if (!trimmedCode || !trimmedName || !trimmedVenue || !trimmedCategory || !trimmedDateTime) {
+    return {
+      valid: false,
+      error: 'Event code, name, venue, category, and date/time cannot be empty',
+    };
+  }
+
+  const parsedDate = new Date(trimmedDateTime);
+  if (Number.isNaN(parsedDate.getTime())) {
+    return { valid: false, error: 'Invalid event date and time' };
+  }
+
+  if (typeof ticketPrice !== 'number' || !Number.isFinite(ticketPrice) || ticketPrice < 0) {
+    return { valid: false, error: 'Ticket price must be a non-negative number' };
+  }
+
+  if (
+    typeof availableSeats !== 'number' ||
+    !Number.isInteger(availableSeats) ||
+    availableSeats < 0
+  ) {
+    return { valid: false, error: 'Available seats must be a non-negative integer' };
+  }
+
+  return {
+    valid: true,
+    data: {
+      eventCode: trimmedCode,
+      name: trimmedName,
+      venue: trimmedVenue,
+      category: trimmedCategory,
+      eventDateTime: parsedDate.toISOString(),
+      ticketPrice,
+      availableSeats,
+    },
+  };
+}
+
+function parseEventId(rawId: string | string[] | undefined): number | null {
+  if (typeof rawId !== 'string' || !/^\d+$/.test(rawId)) {
+    return null;
+  }
+  const parsed = Number(rawId);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'SQLITE_CONSTRAINT_UNIQUE';
+}
+
+export function listEvents(_req: Request, res: Response): void {
+  const events = listUpcomingEvents(new Date().toISOString());
+  res.status(200).json({ events });
+}
+
+export function createEventHandler(req: Request, res: Response): void {
+  const validation = validateEventPayload(req.body);
+  if (!validation.valid) {
+    res.status(400).json({ error: validation.error });
+    return;
+  }
+
+  const existing = findEventByCode(validation.data.eventCode);
+  if (existing) {
+    res.status(409).json({ error: 'Event code already exists' });
+    return;
+  }
+
+  try {
+    const event = createEvent(validation.data);
+    res.status(201).json({ event });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      res.status(409).json({ error: 'Event code already exists' });
+      return;
+    }
+    res.status(500).json({ error: 'Failed to create event' });
+  }
+}
+
+export function updateEventHandler(req: Request, res: Response): void {
+  const eventId = parseEventId(req.params.id);
+  if (eventId === null) {
+    res.status(400).json({ error: 'Invalid event ID' });
+    return;
+  }
+
+  const existingEvent = findEventById(eventId);
+  if (!existingEvent) {
+    res.status(404).json({ error: 'Event not found' });
+    return;
+  }
+
+  const validation = validateEventPayload(req.body);
+  if (!validation.valid) {
+    res.status(400).json({ error: validation.error });
+    return;
+  }
+
+  const eventWithSameCode = findEventByCode(validation.data.eventCode);
+  if (eventWithSameCode && eventWithSameCode.id !== eventId) {
+    res.status(409).json({ error: 'Event code already exists' });
+    return;
+  }
+
+  try {
+    const updated = updateEvent(eventId, validation.data);
+    if (!updated) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+
+    res.status(200).json({ event: updated });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      res.status(409).json({ error: 'Event code already exists' });
+      return;
+    }
+    res.status(500).json({ error: 'Failed to update event' });
+  }
+}
+
+export function deleteEventHandler(req: Request, res: Response): void {
+  const eventId = parseEventId(req.params.id);
+  if (eventId === null) {
+    res.status(400).json({ error: 'Invalid event ID' });
+    return;
+  }
+
+  const deleted = deleteEvent(eventId);
+  if (!deleted) {
+    res.status(404).json({ error: 'Event not found' });
+    return;
+  }
+
+  res.status(200).json({ message: 'Event deleted successfully' });
+}
