@@ -118,6 +118,35 @@ describe('EventHub Admin Dashboard (/admin)', () => {
           }),
         })
       );
+
+      // Summary KPI cards reflect real backend counts (2 upcoming, 42 seats, 1 sold-out)
+      const metricsSection = screen.getByRole('region', { name: /upcoming event metrics/i });
+      expect(within(metricsSection).getByText('2')).toBeInTheDocument();
+      expect(within(metricsSection).getByText('42')).toBeInTheDocument();
+      expect(within(metricsSection).getByText('1')).toBeInTheDocument();
+    });
+
+    it('shows loading, empty, and API error states on the admin dashboard', async () => {
+      seedSession('admin');
+      let resolveFetch!: (value: Response) => void;
+      fetchMock.mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+      );
+
+      const { unmount } = renderAdminPage();
+      expect(screen.getByRole('status')).toHaveTextContent(/loading upcoming events/i);
+
+      resolveFetch(createJsonResponse({ events: [] }));
+      expect(await screen.findByText(/no upcoming events scheduled/i)).toBeInTheDocument();
+      unmount();
+
+      fetchMock.mockResolvedValueOnce(
+        createJsonResponse({ error: 'Database unavailable' }, 500)
+      );
+      renderAdminPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(/database unavailable/i);
     });
   });
 
@@ -242,6 +271,138 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       expect(Number.isNaN(new Date(parsedBody.eventDateTime).getTime())).toBe(false);
 
       expect(await screen.findByText('Open Park Acoustic Night')).toBeInTheDocument();
+    });
+
+    it('displays duplicate event code errors from the backend without closing the modal', async () => {
+      const user = userEvent.setup();
+      seedSession('admin');
+
+      fetchMock
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+        .mockResolvedValueOnce(
+          createJsonResponse({ error: 'Event code already exists' }, 409)
+        );
+
+      renderAdminPage();
+      await screen.findByTestId('admin-event-row-1');
+
+      await user.click(screen.getByRole('button', { name: /create event/i }));
+      const dialog = screen.getByRole('dialog');
+
+      await user.type(within(dialog).getByLabelText(/event code/i), 'EVT-MUS-101');
+      await user.type(within(dialog).getByLabelText(/event name/i), 'Duplicate Code Show');
+      await user.type(within(dialog).getByLabelText(/venue/i), 'Grand Arena');
+      await user.selectOptions(within(dialog).getByLabelText(/category/i), 'Music');
+      await user.type(within(dialog).getByLabelText(/date & time|event date/i), '2027-11-12T20:00');
+      await user.type(within(dialog).getByLabelText(/ticket price/i), '45');
+      await user.type(within(dialog).getByLabelText(/available seats/i), '50');
+
+      await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        /event code already exists/i
+      );
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('prevents duplicate event creation submissions while saving is in flight', async () => {
+      const user = userEvent.setup();
+      seedSession('admin');
+
+      let resolveCreate!: (value: Response) => void;
+      const createdEvent: MockEvent = {
+        id: 4,
+        eventCode: 'EVT-ONCE-404',
+        name: 'Single Submit Gala',
+        venue: 'Opera Hall',
+        category: 'Theater',
+        eventDateTime: '2027-12-01T19:00:00.000Z',
+        ticketPrice: 120,
+        availableSeats: 80,
+      };
+
+      fetchMock
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+        .mockReturnValueOnce(
+          new Promise<Response>((resolve) => {
+            resolveCreate = resolve;
+          })
+        )
+        .mockResolvedValueOnce(createJsonResponse({ events: [...sampleEvents, createdEvent] }));
+
+      renderAdminPage();
+      await screen.findByTestId('admin-event-row-1');
+
+      await user.click(screen.getByRole('button', { name: /create event/i }));
+      const dialog = screen.getByRole('dialog');
+
+      await user.type(within(dialog).getByLabelText(/event code/i), 'EVT-ONCE-404');
+      await user.type(within(dialog).getByLabelText(/event name/i), 'Single Submit Gala');
+      await user.type(within(dialog).getByLabelText(/venue/i), 'Opera Hall');
+      await user.selectOptions(within(dialog).getByLabelText(/category/i), 'Theater');
+      await user.type(within(dialog).getByLabelText(/date & time|event date/i), '2027-12-01T19:00');
+      await user.type(within(dialog).getByLabelText(/ticket price/i), '120');
+      await user.type(within(dialog).getByLabelText(/available seats/i), '80');
+
+      const saveBtn = within(dialog).getByRole('button', { name: /save event|create event/i });
+      await user.click(saveBtn);
+      expect(saveBtn).toBeDisabled();
+      await user.click(saveBtn);
+
+      const postCalls = fetchMock.mock.calls.filter(
+        ([url, opts]) => url === '/api/events' && opts?.method === 'POST'
+      );
+      expect(postCalls).toHaveLength(1);
+
+      resolveCreate(createJsonResponse({ event: createdEvent }, 201));
+      expect(await screen.findByText('Single Submit Gala')).toBeInTheDocument();
+    });
+
+    it('keeps a successful creation confirmed even if refreshing the events list fails', async () => {
+      const user = userEvent.setup();
+      seedSession('admin');
+
+      const createdEvent: MockEvent = {
+        id: 5,
+        eventCode: 'EVT-SYNC-505',
+        name: 'Resilient Refresh Event',
+        venue: 'Skyline Hall',
+        category: 'Business',
+        eventDateTime: '2027-12-10T10:00:00.000Z',
+        ticketPrice: 50,
+        availableSeats: 30,
+      };
+
+      fetchMock
+        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
+        .mockResolvedValueOnce(createJsonResponse({ event: createdEvent }, 201))
+        .mockResolvedValueOnce(createJsonResponse({ error: 'Temporary refresh outage' }, 500));
+
+      renderAdminPage();
+      await screen.findByTestId('admin-event-row-1');
+
+      await user.click(screen.getByRole('button', { name: /create event/i }));
+      const dialog = screen.getByRole('dialog');
+
+      await user.type(within(dialog).getByLabelText(/event code/i), 'EVT-SYNC-505');
+      await user.type(within(dialog).getByLabelText(/event name/i), 'Resilient Refresh Event');
+      await user.type(within(dialog).getByLabelText(/venue/i), 'Skyline Hall');
+      await user.selectOptions(within(dialog).getByLabelText(/category/i), 'Business');
+      await user.type(within(dialog).getByLabelText(/date & time|event date/i), '2027-12-10T10:00');
+      await user.type(within(dialog).getByLabelText(/ticket price/i), '50');
+      await user.type(within(dialog).getByLabelText(/available seats/i), '30');
+
+      await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+
+      const statusBanner = screen.getByRole('status');
+      expect(statusBanner).toHaveTextContent(/created successfully/i);
+      expect(statusBanner).toHaveTextContent(/refresh/i);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByTestId('admin-event-row-1')).toBeInTheDocument();
     });
   });
 
