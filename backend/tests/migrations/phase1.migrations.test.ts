@@ -7,7 +7,6 @@ import {
   listRegisteredMigrations,
   runMigrations,
 } from '../../src/db/migrations/runner';
-import { createDatabase } from '../../src/db/database';
 import { initializeSchema } from '../../src/db/schema';
 
 function createTempSqlitePath(): string {
@@ -38,7 +37,9 @@ describe('Phase 1 migration framework (SQLite)', () => {
   it('creates schema_migrations and applies Phase 1 event metadata columns on an empty database', () => {
     const dbPath = createTempSqlitePath();
     tempPaths.push(dbPath);
-    const db = createDatabase(dbPath);
+    const db = new Database(dbPath);
+    db.pragma('foreign_keys = ON');
+    initializeSchema(db);
 
     const result = runMigrations({ driver: 'sqlite', db });
     expect(result.applied).toContain('001_phase1_event_metadata');

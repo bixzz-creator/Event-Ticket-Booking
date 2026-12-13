@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
+import { ensureSqliteMigrations } from './migrations/runner';
 import { initializeSchema } from './schema';
 
 export function createDatabase(dbPath?: string): Database.Database {
@@ -14,6 +15,7 @@ export function createDatabase(dbPath?: string): Database.Database {
   const db = new Database(resolvedPath);
   db.pragma('foreign_keys = ON');
   initializeSchema(db);
+  ensureSqliteMigrations(db);
   return db;
 }
 

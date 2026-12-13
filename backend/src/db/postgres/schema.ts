@@ -1,3 +1,4 @@
+import { ensurePostgresMigrations } from '../migrations/runner';
 import type { PostgresExecutor } from './types';
 
 const DESTRUCTIVE_SCHEMA_DATABASE = 'eventhub_test';
@@ -58,6 +59,10 @@ export async function resetPostgresSchema(db: PostgresExecutor): Promise<void> {
   await assertDestructiveSchemaTarget(db);
 
   await db.query(`
+    DROP TABLE IF EXISTS search_history CASCADE;
+    DROP TABLE IF EXISTS recently_viewed_events CASCADE;
+    DROP TABLE IF EXISTS wishlists CASCADE;
+    DROP TABLE IF EXISTS schema_migrations CASCADE;
     DROP TABLE IF EXISTS bookings CASCADE;
     DROP TABLE IF EXISTS events CASCADE;
     DROP TABLE IF EXISTS users CASCADE;
@@ -105,4 +110,6 @@ export async function initializePostgresSchema(db: PostgresExecutor): Promise<vo
       status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'cancelled'))
     );
   `);
+
+  await ensurePostgresMigrations(db);
 }
