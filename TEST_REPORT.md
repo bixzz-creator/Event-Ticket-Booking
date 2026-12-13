@@ -145,24 +145,26 @@ These are manual checks on the local SQLite app (`http://localhost:5173` and `ht
 
 `docs/screenshots/ticket-demo.pdf` and `invoice-demo.pdf` are the files downloaded for the viewer shots. Both responses were HTTP 200 with `Content-Type: application/pdf` and a body starting `%PDF-`.
 
-## Deployment check after merging `e77c8d7`
+## Deployment check after the live release
 
-Checked on 13 December 2026 after `main` was pushed. Production data was not reset.
+Checked on 13 December 2026 after the site owner deployed Render and Netlify. Production data was not reset. This check did not sign in or place an order.
 
 | Check | Result |
 |---|---|
 | `GET https://event-ticket-booking-967k.onrender.com/api/health` | 200 `{"status":"ok"}` |
-| `GET https://event-ticket-booking-967k.onrender.com/api/checkout/demo-methods` | 404 |
-| `https://eventhub-ticket-booking.netlify.app/` | Still serving `assets/index-BiY5XXwm.js` and `assets/index-DECHtjyU.css` |
+| `GET https://event-ticket-booking-967k.onrender.com/api/checkout/demo-methods` | 401 `Authentication token is required` |
+| `GET https://event-ticket-booking-967k.onrender.com/api/tickets/me` | 401 `Authentication token is required` |
+| `GET https://event-ticket-booking-967k.onrender.com/api/admin/audit-logs` | 401 `Authentication token is required` |
+| `https://eventhub-ticket-booking.netlify.app/` | 200. Bundle `assets/index-BiY5XXwm.js` contains `confirmation-ticket`, `demo-methods`, `select-seats`, and `Download PDF` |
 
-The 404 means the running API does not have the checkout routes from `d4e6b57`. The Netlify asset names do not match the `d4e6b57` production build. Live login, event discovery, demo checkout, and digital tickets were therefore not rechecked against this release. Render, Netlify, and Neon each presented a login page, so the new commit was not deployed and previously exposed Neon, JWT, and admin credentials were not rotated from this machine.
+Those routes returned 404 before this deployment. The site owner manually verified login, event discovery, demo checkout, and digital tickets on the live website.
 
 ## Explicitly not verified
 
 - Coverage for `d4e6b57`. The percentages above are the `f0625f4` run.
 - A physical scan of the QR code.
 - A real payment, a real refund of money, or a live venue scanner.
-- Login, discovery, demo checkout, and digital tickets on the live site for `e77c8d7`. The hosts were still the previous release.
+- A fresh automated login, demo payment, or ticket download on the live site. The site owner completed that manual check after deployment.
 - Production Neon. Tests that reset schema were limited to `eventhub_test`. No production schema reset was run.
 
 ## How to repeat the `d4e6b57` run

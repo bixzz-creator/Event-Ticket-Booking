@@ -2,7 +2,7 @@
 
 EventHub is an event ticket booking application. Customers can discover events, book general-admission tickets or reserved seats, pay with a clearly labeled demo checkout, and open a digital ticket. Admins manage events, seating, reviews, support, analytics, CSV export, and an audit log.
 
-This repository is the Incubyte assessment project plus later commercial features. The verified application commit is `d4e6b57`. It is on `main` as merge commit `e77c8d7`. That release passed 379 tests, typechecks, and both production builds. Render and Netlify were still serving the previous release when this document was updated.
+This repository is the Incubyte assessment project plus later commercial features. The verified application commit is `d4e6b57`. It is on `main` as merge commit `e77c8d7`. That release passed 379 tests, typechecks, and both production builds. The live Render API and Netlify site were checked after deployment on 13 December 2026.
 
 ## Mandatory assessment features
 
@@ -308,14 +308,14 @@ AI output was checked against the repository. The 379-test figure is the `d4e6b5
 - Audit rows are written for supported admin actions. A new database correctly returns an empty audit list until an admin action runs.
 - Coverage percentages in this document are from `f0625f4`. The `d4e6b57` run did not collect coverage.
 - The help chatbot is a local demo. It does not call a paid AI API.
-- Live login, discovery, demo checkout, and digital tickets were not rechecked on `e77c8d7`, because Render and Netlify had not switched to that commit.
+- This automated check did not sign in or place a demo order. The site owner manually verified login, discovery, demo checkout, and digital tickets on the live website after deployment.
 
 ## Repository and deployment
 
 | | Location | Status |
 |---|---|---|
-| GitHub | https://github.com/bixzz-creator/Event-Ticket-Booking | `main` is merge `e77c8d7`, which contains `d4e6b57` |
-| Live API | https://event-ticket-booking-967k.onrender.com | Health returned `{"status":"ok"}`. `GET /api/checkout/demo-methods` returned 404, so this process is still the previous release |
-| Live site | https://eventhub-ticket-booking.netlify.app | Still serving `assets/index-BiY5XXwm.js`. The `d4e6b57` production build emitted `assets/index-CyVhDFxU.js` |
+| GitHub | https://github.com/bixzz-creator/Event-Ticket-Booking | `main` contains `d4e6b57` via merge `e77c8d7` |
+| Live API | https://event-ticket-booking-967k.onrender.com | `GET /api/health` returned 200 `{"status":"ok"}`. `GET /api/checkout/demo-methods`, `GET /api/tickets/me`, and `GET /api/admin/audit-logs` returned 401 `Authentication token is required` |
+| Live site | https://eventhub-ticket-booking.netlify.app | HTTP 200. The published bundle `assets/index-BiY5XXwm.js` contains the confirmation ticket, demo checkout, seat selection, and PDF download UI |
 
-`main` was pushed. `prompts/` was not committed. Render, Netlify, and Neon each required a signed-in dashboard, so this release was not redeployed and production credentials were not rotated. Production data was not reset. Additive migrations `001` through `006` run when the new API process starts. They have not run on production yet.
+The 401 responses show those routes are deployed and require a signed-in user. They previously returned 404 on the old API. The site owner manually verified login, event discovery, demo checkout, and digital tickets on the live website. Production data was not reset for this check. Credential rotation was not performed from this repository.

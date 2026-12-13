@@ -1,0 +1,153 @@
+{
+  "generatedAt": "2026-12-13T13:12:00.291Z",
+  "mainTranscriptId": "af050c0d-e1fa-42f8-bb62-e09096ed48dc",
+  "mainSubagentCount": 9,
+  "otherConversationIds": [
+    "86729406-7de9-493a-aca5-3e9f40626e9c",
+    "651acdde-eb16-4f41-b911-fc2e8d332e5d",
+    "9eb5ca07-3692-4994-a857-d3ac0984a4c5",
+    "da6a17a0-315a-4476-afb8-cda0373fae2f",
+    "190c2128-6beb-4726-a995-660182d3dda1",
+    "c1c5cc13-da13-4c17-a955-7094b7439cf4"
+  ],
+  "backupRoot": "<USERPROFILE>/Documents/EventHub-chat-history-UNREDACTED-backup-2026-12-13",
+  "exported": [
+    {
+      "path": "prompts/subagents/190c2128-6beb-4726-a995-660182d3dda1.jsonl",
+      "bytes": 25365,
+      "lines": 28,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/subagents/36e60c36-4a9b-4c55-82e0-98b0170a59f9.jsonl",
+      "bytes": 79136,
+      "lines": 28,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/subagents/52fdfb77-1e4e-44c6-935a-d48fa3452a41.jsonl",
+      "bytes": 28371,
+      "lines": 25,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/subagents/651acdde-eb16-4f41-b911-fc2e8d332e5d.jsonl",
+      "bytes": 149035,
+      "lines": 49,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/subagents/7e6c7c40-c885-4856-8fd7-fbcfc6e78015.jsonl",
+      "bytes": 98711,
+      "lines": 29,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/subagents/8798086a-8ad2-4226-ace5-fae404d5436e.jsonl",
+      "bytes": 20825,
+      "lines": 15,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/subagents/9eb5ca07-3692-4994-a857-d3ac0984a4c5.jsonl",
+      "bytes": 286864,
+      "lines": 136,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/subagents/fdc140eb-3c88-41c8-98e6-9863ce361916.jsonl",
+      "bytes": 248387,
+      "lines": 135,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/subagents/fe37583b-068d-4499-ba57-8d996897d46c.jsonl",
+      "bytes": 27375,
+      "lines": 14,
+      "kind": "main-subagent-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/86729406-7de9-493a-aca5-3e9f40626e9c.jsonl",
+      "bytes": 3634371,
+      "lines": 1171,
+      "kind": "other-conversation-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/651acdde-eb16-4f41-b911-fc2e8d332e5d.jsonl",
+      "bytes": 150249,
+      "lines": 53,
+      "kind": "other-conversation-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/9eb5ca07-3692-4994-a857-d3ac0984a4c5.jsonl",
+      "bytes": 265831,
+      "lines": 113,
+      "kind": "other-conversation-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/nested-subagents/9eb5ca07-3692-4994-a857-d3ac0984a4c5__70164b7d-187b-4c3c-a066-d6f9b11917cd.jsonl",
+      "bytes": 84324,
+      "lines": 23,
+      "kind": "nested-subagent-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/nested-subagents/9eb5ca07-3692-4994-a857-d3ac0984a4c5__810ada96-9212-4d32-8f4e-fe3aa8b4c5ab.jsonl",
+      "bytes": 100689,
+      "lines": 33,
+      "kind": "nested-subagent-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/nested-subagents/9eb5ca07-3692-4994-a857-d3ac0984a4c5__b772e0f8-ad16-45f8-899d-6c17e8cf66bc.jsonl",
+      "bytes": 20213,
+      "lines": 18,
+      "kind": "nested-subagent-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/nested-subagents/9eb5ca07-3692-4994-a857-d3ac0984a4c5__c1c5cc13-da13-4c17-a955-7094b7439cf4.jsonl",
+      "bytes": 45281,
+      "lines": 29,
+      "kind": "nested-subagent-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/nested-subagents/9eb5ca07-3692-4994-a857-d3ac0984a4c5__d21e81e0-e0d1-4018-8315-1159805f0303.jsonl",
+      "bytes": 35855,
+      "lines": 35,
+      "kind": "nested-subagent-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/nested-subagents/9eb5ca07-3692-4994-a857-d3ac0984a4c5__da6a17a0-315a-4476-afb8-cda0373fae2f.jsonl",
+      "bytes": 12746,
+      "lines": 15,
+      "kind": "nested-subagent-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/da6a17a0-315a-4476-afb8-cda0373fae2f.jsonl",
+      "bytes": 13546,
+      "lines": 19,
+      "kind": "other-conversation-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/190c2128-6beb-4726-a995-660182d3dda1.jsonl",
+      "bytes": 26622,
+      "lines": 35,
+      "kind": "other-conversation-jsonl"
+    },
+    {
+      "path": "prompts/other-conversations/c1c5cc13-da13-4c17-a955-7094b7439cf4.jsonl",
+      "bytes": 46226,
+      "lines": 33,
+      "kind": "other-conversation-jsonl"
+    },
+    {
+      "path": "prompts/CHAT_HISTORY_full.md",
+      "bytes": 8289037,
+      "kind": "main-markdown"
+    },
+    {
+      "path": "prompts/CHAT_HISTORY_user_messages.md",
+      "bytes": 4278136,
+      "kind": "main-markdown"
+    }
+  ],
+  "notes": []
+}
