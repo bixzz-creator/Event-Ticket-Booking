@@ -22,21 +22,26 @@ function applySqlite(db: Database.Database): void {
 }
 
 async function applyPostgres(executor: PostgresExecutor): Promise<void> {
-  await executor.query(`
-    CREATE TABLE IF NOT EXISTS audit_logs (
+  await executor.query(`SET search_path TO public`);
+
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS public.audit_logs (
       id SERIAL PRIMARY KEY,
-      admin_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      admin_user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
       action TEXT NOT NULL,
       entity_type TEXT NOT NULL,
       entity_id INTEGER,
       details_json TEXT NOT NULL DEFAULT '{}',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_audit_logs_admin_user_id ON public.audit_logs(admin_user_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs(created_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON public.audit_logs(action)`,
+  ];
 
-    CREATE INDEX IF NOT EXISTS idx_audit_logs_admin_user_id ON audit_logs(admin_user_id);
-    CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at);
-    CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
-  `);
+  for (const sql of statements) {
+    await executor.query(sql);
+  }
 }
 
 export const phase7AdminAnalyticsMigration: Migration = {

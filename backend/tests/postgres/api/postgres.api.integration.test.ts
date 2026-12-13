@@ -4,7 +4,7 @@ import {
   assertPostgresApiMode,
   getConfiguredDatabaseDriver,
 } from '../../../src/db/postgres/runtime';
-import { initializePostgresSchema, resetPostgresSchema } from '../../../src/db/postgres/schema';
+import { resetAndInitializePostgresSchema } from '../../../src/db/postgres/schema';
 import {
   bookTickets,
   createAuthUser,
@@ -44,8 +44,7 @@ describe('PostgreSQL Express API integration (Supertest + TEST_DATABASE_URL)', (
     process.env.DATABASE_DRIVER = 'postgres';
 
     const pool = getTestPool();
-    await resetPostgresSchema(pool);
-    await initializePostgresSchema(pool);
+    await resetAndInitializePostgresSchema(pool);
   });
 
   afterEach(() => {

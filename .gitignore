@@ -22,6 +22,11 @@ backend/data/
 # Test coverage
 coverage/
 
+# Postgres test runner mutex (eventhub_test)
+backend/tests/postgres/.pg-test.lock
+backend/tmp-pg*.ts
+backend/tmp-pg*.txt
+
 # Logs
 logs/
 *.log

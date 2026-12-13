@@ -6,7 +6,7 @@ import type {
   MigrationRunResult,
   MigrationTarget,
 } from './types';
-import type { PostgresExecutor } from '../postgres/types';
+import { isPool, type PostgresExecutor } from '../postgres/types';
 
 function ensureSqliteMigrationsTable(db: Database.Database): void {
   db.exec(`
@@ -18,11 +18,12 @@ function ensureSqliteMigrationsTable(db: Database.Database): void {
 }
 
 async function ensurePostgresMigrationsTable(executor: PostgresExecutor): Promise<void> {
+  await executor.query(`SET search_path TO public`);
   await executor.query(`
-    CREATE TABLE IF NOT EXISTS schema_migrations (
+    CREATE TABLE IF NOT EXISTS public.schema_migrations (
       version TEXT PRIMARY KEY,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
+    )
   `);
 }
 
@@ -37,7 +38,7 @@ function getSqliteAppliedVersions(db: Database.Database): string[] {
 async function getPostgresAppliedVersions(executor: PostgresExecutor): Promise<string[]> {
   await ensurePostgresMigrationsTable(executor);
   const result = await executor.query<{ version: string }>(
-    `SELECT version FROM schema_migrations ORDER BY version ASC`
+    `SELECT version FROM public.schema_migrations ORDER BY version ASC`
   );
   return result.rows.map((row) => row.version);
 }
@@ -47,7 +48,7 @@ function markSqliteApplied(db: Database.Database, version: string): void {
 }
 
 async function markPostgresApplied(executor: PostgresExecutor, version: string): Promise<void> {
-  await executor.query(`INSERT INTO schema_migrations (version) VALUES ($1)`, [version]);
+  await executor.query(`INSERT INTO public.schema_migrations (version) VALUES ($1)`, [version]);
 }
 
 export function listRegisteredMigrations(): Migration[] {
@@ -129,9 +130,14 @@ function runSqliteMigrations(db: Database.Database): MigrationRunResult {
   return { applied, skipped };
 }
 
-async function runPostgresMigrations(executor: PostgresExecutor): Promise<MigrationRunResult> {
+async function runPostgresMigrationsOnClient(
+  executor: PostgresExecutor
+): Promise<MigrationRunResult> {
   const applied: string[] = [];
   const skipped: string[] = [];
+
+  await executor.query(`SET search_path TO public`);
+
   const alreadyApplied = new Set(await getPostgresAppliedVersions(executor));
 
   for (const migration of registeredMigrations) {
@@ -140,12 +146,28 @@ async function runPostgresMigrations(executor: PostgresExecutor): Promise<Migrat
       continue;
     }
 
+    await executor.query(`SET search_path TO public`);
     await migration.up({ driver: 'postgres', executor });
     await markPostgresApplied(executor, migration.version);
     applied.push(migration.version);
   }
 
   return { applied, skipped };
+}
+
+async function runPostgresMigrations(executor: PostgresExecutor): Promise<MigrationRunResult> {
+  // Neon/pg pools can route consecutive queries to different backends. Pin DDL
+  // to one client so CREATE/ALTER/INSERT into schema_migrations stay coherent.
+  if (!isPool(executor)) {
+    return runPostgresMigrationsOnClient(executor);
+  }
+
+  const client = await executor.connect();
+  try {
+    return await runPostgresMigrationsOnClient(client);
+  } finally {
+    client.release();
+  }
 }
 
 export function ensureSqliteMigrations(db: Database.Database): MigrationRunResult {

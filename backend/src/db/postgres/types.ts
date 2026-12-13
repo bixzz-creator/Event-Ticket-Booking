@@ -3,7 +3,8 @@ import type { Pool, PoolClient } from 'pg';
 export type PostgresExecutor = Pool | PoolClient;
 
 export function isPool(executor: PostgresExecutor): executor is Pool {
-  return typeof (executor as Pool).connect === 'function' && !('release' in executor);
+  // Pool exposes totalCount; pg.Client also has connect()/end() and must not be treated as a Pool.
+  return typeof (executor as Pool).connect === 'function' && 'totalCount' in executor;
 }
 
 /**

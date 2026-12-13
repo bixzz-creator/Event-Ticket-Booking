@@ -5,3 +5,11 @@
 export function hasEventStarted(eventDateTimeUtcIso: string, nowUtcIso: string): boolean {
   return eventDateTimeUtcIso <= nowUtcIso;
 }
+
+/** Normalize Postgres timestamptz / text columns to UTC ISO-8601 strings. */
+export function toIsoString(value: string | Date): string {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  return value;
+}

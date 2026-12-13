@@ -42,17 +42,17 @@ function applySqlite(db: Database.Database): void {
 }
 
 async function applyPostgres(executor: PostgresExecutor): Promise<void> {
-  for (const column of USER_PREFERENCE_COLUMNS) {
-    await executor.query(
-      `ALTER TABLE users ADD COLUMN IF NOT EXISTS ${column.name} ${column.postgresType}`
-    );
-  }
+  await executor.query(`SET search_path TO public`);
 
-  await executor.query(`
-    CREATE TABLE IF NOT EXISTS reviews (
+  const statements = [
+    ...USER_PREFERENCE_COLUMNS.map(
+      (column) =>
+        `ALTER TABLE public.users ADD COLUMN IF NOT EXISTS ${column.name} ${column.postgresType}`
+    ),
+    `CREATE TABLE IF NOT EXISTS public.reviews (
       id SERIAL PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+      event_id INTEGER NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
       rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
       body TEXT NOT NULL DEFAULT '',
       moderation_status TEXT NOT NULL DEFAULT 'pending'
@@ -60,12 +60,15 @@ async function applyPostgres(executor: PostgresExecutor): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (user_id, event_id)
-    );
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_reviews_event_id ON public.reviews(event_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_reviews_user_id ON public.reviews(user_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_reviews_moderation_status ON public.reviews(moderation_status)`,
+  ];
 
-    CREATE INDEX IF NOT EXISTS idx_reviews_event_id ON reviews(event_id);
-    CREATE INDEX IF NOT EXISTS idx_reviews_user_id ON reviews(user_id);
-    CREATE INDEX IF NOT EXISTS idx_reviews_moderation_status ON reviews(moderation_status);
-  `);
+  for (const sql of statements) {
+    await executor.query(sql);
+  }
 }
 
 export const phase5UserAccountMigration: Migration = {

@@ -1,5 +1,194 @@
 import { ensurePostgresMigrations } from '../migrations/runner';
-import type { PostgresExecutor } from './types';
+import { isPool, type PostgresExecutor } from './types';
+
+/**
+ * Neon/pg pools can hand consecutive DDL to different connections; catalog
+ * visibility is not always immediate across them. Pin schema work to one client.
+ */
+async function withSingleClient<T>(
+  db: PostgresExecutor,
+  fn: (executor: PostgresExecutor) => Promise<T>
+): Promise<T> {
+  if (!isPool(db)) {
+    return fn(db);
+  }
+  const client = await db.connect();
+  try {
+    return await fn(client);
+  } finally {
+    client.release();
+  }
+}
+
+function quoteIdent(identifier: string): string {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(identifier)) {
+    throw new Error(`Refusing to interpolate unsafe SQL identifier: ${identifier}`);
+  }
+  return `"${identifier}"`;
+}
+
+async function ensurePublicSearchPath(executor: PostgresExecutor): Promise<void> {
+  await executor.query(`SET search_path TO public`);
+}
+
+async function dropAllEventHubTables(executor: PostgresExecutor): Promise<void> {
+  await ensurePublicSearchPath(executor);
+
+  // Retry: Neon catalog lag or a concurrent test runner can leave stragglers after
+  // one DROP pass. Never use DROP SCHEMA here (unsafe if mis-aimed at production).
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const tables = await executor.query<{ tablename: string }>(
+      `SELECT tablename
+       FROM pg_tables
+       WHERE schemaname = 'public'
+       ORDER BY tablename`
+    );
+    for (const row of tables.rows) {
+      await executor.query(`DROP TABLE IF EXISTS public.${quoteIdent(row.tablename)} CASCADE`);
+    }
+
+    // Orphan composite types make CREATE TABLE IF NOT EXISTS no-op.
+    const types = await executor.query<{ typname: string }>(
+      `SELECT t.typname
+       FROM pg_type t
+       JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE n.nspname = 'public'
+         AND t.typtype = 'c'
+         AND NOT EXISTS (
+           SELECT 1
+           FROM pg_class c
+           JOIN pg_namespace n2 ON n2.oid = c.relnamespace
+           WHERE n2.nspname = 'public'
+             AND c.relkind = 'r'
+             AND c.relname = t.typname
+         )
+       ORDER BY t.typname`
+    );
+    for (const row of types.rows) {
+      await executor.query(`DROP TYPE IF EXISTS public.${quoteIdent(row.typname)} CASCADE`);
+    }
+
+    const remaining = await executor.query<{ tablename: string }>(
+      `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`
+    );
+    if (remaining.rows.length === 0) {
+      return;
+    }
+
+    if (attempt === 5) {
+      throw new Error(
+        `Postgres schema reset left public tables after ${attempt} attempts: ${remaining.rows
+          .map((r) => r.tablename)
+          .join(', ')}`
+      );
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+  }
+}
+
+async function publicTableExists(
+  executor: PostgresExecutor,
+  tableName: string
+): Promise<boolean> {
+  const existing = await executor.query<{ relkind: string }>(
+    `SELECT c.relkind
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relname = $1 AND c.relkind = 'r'`,
+    [tableName]
+  );
+  return existing.rows.length > 0;
+}
+
+async function ensureBaseTable(
+  executor: PostgresExecutor,
+  tableName: string,
+  createSql: string
+): Promise<void> {
+  if (await publicTableExists(executor, tableName)) {
+    return;
+  }
+
+  // Clear non-table leftovers (composite types / sequences) that collide on relname.
+  const leftovers = await executor.query<{ relkind: string }>(
+    `SELECT c.relkind
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relname = $1`,
+    [tableName]
+  );
+  for (const row of leftovers.rows) {
+    if (row.relkind === 'r') {
+      return;
+    }
+    if (row.relkind === 'c') {
+      await executor.query(`DROP TYPE IF EXISTS public.${quoteIdent(tableName)} CASCADE`);
+    } else if (row.relkind === 'S') {
+      await executor.query(`DROP SEQUENCE IF EXISTS public.${quoteIdent(tableName)} CASCADE`);
+    } else if (row.relkind === 'i') {
+      await executor.query(`DROP INDEX IF EXISTS public.${quoteIdent(tableName)} CASCADE`);
+    } else if (row.relkind === 'v' || row.relkind === 'm') {
+      await executor.query(`DROP VIEW IF EXISTS public.${quoteIdent(tableName)} CASCADE`);
+    }
+  }
+
+  await executor.query(createSql);
+
+  if (!(await publicTableExists(executor, tableName))) {
+    throw new Error(`Failed to create public.${tableName} during Postgres schema init`);
+  }
+}
+
+async function createBaseEventHubTables(executor: PostgresExecutor): Promise<void> {
+  await ensurePublicSearchPath(executor);
+  await executor.query(`CREATE EXTENSION IF NOT EXISTS citext`);
+
+  await ensureBaseTable(
+    executor,
+    'users',
+    `CREATE TABLE public.users (
+      id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+      name TEXT NOT NULL,
+      email CITEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT users_email_key UNIQUE (email)
+    )`
+  );
+
+  await ensureBaseTable(
+    executor,
+    'events',
+    `CREATE TABLE public.events (
+      id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+      event_code CITEXT NOT NULL,
+      name TEXT NOT NULL,
+      venue TEXT NOT NULL,
+      category TEXT NOT NULL,
+      event_date_time TEXT NOT NULL,
+      ticket_price NUMERIC(12, 2) NOT NULL CHECK (ticket_price >= 0),
+      available_seats INTEGER NOT NULL CHECK (available_seats >= 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT events_event_code_key UNIQUE (event_code)
+    )`
+  );
+
+  await ensureBaseTable(
+    executor,
+    'bookings',
+    `CREATE TABLE public.bookings (
+      id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+      event_id INTEGER NOT NULL REFERENCES public.events(id) ON DELETE RESTRICT,
+      ticket_count INTEGER NOT NULL CHECK (ticket_count > 0),
+      total_price NUMERIC(12, 2) NOT NULL CHECK (total_price >= 0),
+      booking_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'cancelled'))
+    )`
+  );
+}
 
 const DESTRUCTIVE_SCHEMA_DATABASE = 'eventhub_test';
 
@@ -57,32 +246,7 @@ export async function assertDestructiveSchemaTarget(db: PostgresExecutor): Promi
  */
 export async function resetPostgresSchema(db: PostgresExecutor): Promise<void> {
   await assertDestructiveSchemaTarget(db);
-
-  await db.query(`
-    DROP TABLE IF EXISTS audit_logs CASCADE;
-    DROP TABLE IF EXISTS support_ticket_messages CASCADE;
-    DROP TABLE IF EXISTS support_tickets CASCADE;
-    DROP TABLE IF EXISTS help_faqs CASCADE;
-    DROP TABLE IF EXISTS notification_delivery_logs CASCADE;
-    DROP TABLE IF EXISTS notifications CASCADE;
-    DROP TABLE IF EXISTS refunds CASCADE;
-    DROP TABLE IF EXISTS tickets CASCADE;
-    DROP TABLE IF EXISTS reviews CASCADE;
-    DROP TABLE IF EXISTS booking_seats CASCADE;
-    DROP TABLE IF EXISTS demo_payments CASCADE;
-    DROP TABLE IF EXISTS seat_hold_items CASCADE;
-    DROP TABLE IF EXISTS seat_holds CASCADE;
-    DROP TABLE IF EXISTS seats CASCADE;
-    DROP TABLE IF EXISTS ticket_categories CASCADE;
-    DROP TABLE IF EXISTS promo_codes CASCADE;
-    DROP TABLE IF EXISTS search_history CASCADE;
-    DROP TABLE IF EXISTS recently_viewed_events CASCADE;
-    DROP TABLE IF EXISTS wishlists CASCADE;
-    DROP TABLE IF EXISTS schema_migrations CASCADE;
-    DROP TABLE IF EXISTS bookings CASCADE;
-    DROP TABLE IF EXISTS events CASCADE;
-    DROP TABLE IF EXISTS users CASCADE;
-  `);
+  await withSingleClient(db, dropAllEventHubTables);
 }
 
 /**
@@ -90,42 +254,35 @@ export async function resetPostgresSchema(db: PostgresExecutor): Promise<void> {
  * with CITEXT uniqueness and NUMERIC money columns.
  */
 export async function initializePostgresSchema(db: PostgresExecutor): Promise<void> {
-  await db.query(`CREATE EXTENSION IF NOT EXISTS citext`);
+  await withSingleClient(db, async (executor) => {
+    await createBaseEventHubTables(executor);
+    await ensurePostgresMigrations(executor);
+  });
+}
 
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-      name TEXT NOT NULL,
-      email CITEXT NOT NULL,
-      password_hash TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      CONSTRAINT users_email_key UNIQUE (email)
-    );
+/**
+ * Drop + recreate schema on one Postgres session (avoids Neon catalog races
+ * between separate reset/initialize pool checkouts).
+ */
+export async function resetAndInitializePostgresSchema(db: PostgresExecutor): Promise<void> {
+  await assertDestructiveSchemaTarget(db);
 
-    CREATE TABLE IF NOT EXISTS events (
-      id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-      event_code CITEXT NOT NULL,
-      name TEXT NOT NULL,
-      venue TEXT NOT NULL,
-      category TEXT NOT NULL,
-      event_date_time TEXT NOT NULL,
-      ticket_price NUMERIC(12, 2) NOT NULL CHECK (ticket_price >= 0),
-      available_seats INTEGER NOT NULL CHECK (available_seats >= 0),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      CONSTRAINT events_event_code_key UNIQUE (event_code)
-    );
-
-    CREATE TABLE IF NOT EXISTS bookings (
-      id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE RESTRICT,
-      ticket_count INTEGER NOT NULL CHECK (ticket_count > 0),
-      total_price NUMERIC(12, 2) NOT NULL CHECK (total_price >= 0),
-      booking_date TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'cancelled'))
-    );
-  `);
-
-  await ensurePostgresMigrations(db);
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await withSingleClient(db, async (executor) => {
+        await dropAllEventHubTables(executor);
+        await createBaseEventHubTables(executor);
+        await ensurePostgresMigrations(executor);
+      });
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 3) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+    }
+  }
+  throw lastError;
 }

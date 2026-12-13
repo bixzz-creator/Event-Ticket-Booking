@@ -40,36 +40,40 @@ function applySqlite(db: Database.Database): void {
 }
 
 async function applyPostgres(executor: PostgresExecutor): Promise<void> {
-  await executor.query(`
-    CREATE TABLE IF NOT EXISTS tickets (
+  await executor.query(`SET search_path TO public`);
+
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS public.tickets (
       id SERIAL PRIMARY KEY,
-      booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+      booking_id INTEGER NOT NULL REFERENCES public.bookings(id) ON DELETE CASCADE,
       ticket_ref TEXT NOT NULL UNIQUE,
       qr_payload TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'valid'
         CHECK (status IN ('valid', 'checked_in', 'cancelled', 'refunded')),
       checked_in_at TIMESTAMPTZ,
-      checked_in_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      checked_in_by INTEGER REFERENCES public.users(id) ON DELETE SET NULL,
       seat_label TEXT,
       unit_price NUMERIC(12,2) NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS refunds (
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.refunds (
       id SERIAL PRIMARY KEY,
-      booking_id INTEGER NOT NULL UNIQUE REFERENCES bookings(id) ON DELETE CASCADE,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      booking_id INTEGER NOT NULL UNIQUE REFERENCES public.bookings(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
       amount NUMERIC(12,2) NOT NULL,
       reason TEXT,
       status TEXT NOT NULL DEFAULT 'completed'
         CHECK (status IN ('completed', 'pending', 'failed')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_tickets_booking_id ON public.tickets(booking_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_tickets_status ON public.tickets(status)`,
+    `CREATE INDEX IF NOT EXISTS idx_refunds_user_id ON public.refunds(user_id)`,
+  ];
 
-    CREATE INDEX IF NOT EXISTS idx_tickets_booking_id ON tickets(booking_id);
-    CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status);
-    CREATE INDEX IF NOT EXISTS idx_refunds_user_id ON refunds(user_id);
-  `);
+  for (const sql of statements) {
+    await executor.query(sql);
+  }
 }
 
 export const phase4TicketsRefundsMigration: Migration = {

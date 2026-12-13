@@ -135,19 +135,19 @@ function applySqlite(db: Database.Database): void {
 }
 
 async function applyPostgres(executor: PostgresExecutor): Promise<void> {
-  await executor.query(`
-    ALTER TABLE events ADD COLUMN IF NOT EXISTS seating_mode TEXT NOT NULL DEFAULT 'ga';
-    ALTER TABLE events ADD COLUMN IF NOT EXISTS layout_config TEXT;
+  await executor.query(`SET search_path TO public`);
 
-    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS hold_id INTEGER;
-    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS promo_code TEXT;
-    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12,2) NOT NULL DEFAULT 0;
-    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'none';
-    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
-
-    CREATE TABLE IF NOT EXISTS ticket_categories (
+  const statements = [
+    `ALTER TABLE public.events ADD COLUMN IF NOT EXISTS seating_mode TEXT NOT NULL DEFAULT 'ga'`,
+    `ALTER TABLE public.events ADD COLUMN IF NOT EXISTS layout_config TEXT`,
+    `ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS hold_id INTEGER`,
+    `ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS promo_code TEXT`,
+    `ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12,2) NOT NULL DEFAULT 0`,
+    `ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'none'`,
+    `ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS idempotency_key TEXT`,
+    `CREATE TABLE IF NOT EXISTS public.ticket_categories (
       id SERIAL PRIMARY KEY,
-      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      event_id INTEGER NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
       code TEXT NOT NULL,
       name TEXT NOT NULL,
       price NUMERIC(12,2) NOT NULL,
@@ -155,12 +155,11 @@ async function applyPostgres(executor: PostgresExecutor): Promise<void> {
       available_count INTEGER NOT NULL,
       sort_order INTEGER NOT NULL DEFAULT 0,
       UNIQUE(event_id, code)
-    );
-
-    CREATE TABLE IF NOT EXISTS seats (
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.seats (
       id SERIAL PRIMARY KEY,
-      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-      ticket_category_id INTEGER NOT NULL REFERENCES ticket_categories(id) ON DELETE CASCADE,
+      event_id INTEGER NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+      ticket_category_id INTEGER NOT NULL REFERENCES public.ticket_categories(id) ON DELETE CASCADE,
       section TEXT NOT NULL,
       row_label TEXT NOT NULL,
       seat_number TEXT NOT NULL,
@@ -168,43 +167,39 @@ async function applyPostgres(executor: PostgresExecutor): Promise<void> {
         CHECK (status IN ('available', 'held', 'booked', 'reserved', 'accessible')),
       is_accessible BOOLEAN NOT NULL DEFAULT FALSE,
       UNIQUE(event_id, section, row_label, seat_number)
-    );
-
-    CREATE TABLE IF NOT EXISTS seat_holds (
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.seat_holds (
       id SERIAL PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+      event_id INTEGER NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
       status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active', 'converted', 'expired', 'released')),
       expires_at TIMESTAMPTZ NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS seat_hold_items (
-      hold_id INTEGER NOT NULL REFERENCES seat_holds(id) ON DELETE CASCADE,
-      seat_id INTEGER NOT NULL REFERENCES seats(id) ON DELETE CASCADE,
-      ticket_category_id INTEGER NOT NULL REFERENCES ticket_categories(id) ON DELETE CASCADE,
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.seat_hold_items (
+      hold_id INTEGER NOT NULL REFERENCES public.seat_holds(id) ON DELETE CASCADE,
+      seat_id INTEGER NOT NULL REFERENCES public.seats(id) ON DELETE CASCADE,
+      ticket_category_id INTEGER NOT NULL REFERENCES public.ticket_categories(id) ON DELETE CASCADE,
       PRIMARY KEY (hold_id, seat_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS promo_codes (
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.promo_codes (
       id SERIAL PRIMARY KEY,
       code CITEXT NOT NULL UNIQUE,
       description TEXT,
       discount_type TEXT NOT NULL CHECK (discount_type IN ('percent', 'flat')),
       discount_value NUMERIC(12,2) NOT NULL,
-      event_id INTEGER REFERENCES events(id) ON DELETE SET NULL,
+      event_id INTEGER REFERENCES public.events(id) ON DELETE SET NULL,
       max_redemptions INTEGER,
       redemption_count INTEGER NOT NULL DEFAULT 0,
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
       expires_at TIMESTAMPTZ
-    );
-
-    CREATE TABLE IF NOT EXISTS demo_payments (
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.demo_payments (
       id SERIAL PRIMARY KEY,
-      booking_id INTEGER REFERENCES bookings(id) ON DELETE SET NULL,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      booking_id INTEGER REFERENCES public.bookings(id) ON DELETE SET NULL,
+      user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+      event_id INTEGER NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
       amount NUMERIC(12,2) NOT NULL,
       currency TEXT NOT NULL DEFAULT 'INR',
       method TEXT NOT NULL,
@@ -214,25 +209,27 @@ async function applyPostgres(executor: PostgresExecutor): Promise<void> {
       failure_reason TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS booking_seats (
-      booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
-      seat_id INTEGER NOT NULL REFERENCES seats(id) ON DELETE CASCADE,
-      ticket_category_id INTEGER NOT NULL REFERENCES ticket_categories(id) ON DELETE CASCADE,
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.booking_seats (
+      booking_id INTEGER NOT NULL REFERENCES public.bookings(id) ON DELETE CASCADE,
+      seat_id INTEGER NOT NULL REFERENCES public.seats(id) ON DELETE CASCADE,
+      ticket_category_id INTEGER NOT NULL REFERENCES public.ticket_categories(id) ON DELETE CASCADE,
       unit_price NUMERIC(12,2) NOT NULL,
       PRIMARY KEY (booking_id, seat_id),
       UNIQUE(seat_id)
-    );
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_idempotency_key
+      ON public.bookings(idempotency_key) WHERE idempotency_key IS NOT NULL`,
+    `CREATE INDEX IF NOT EXISTS idx_ticket_categories_event_id ON public.ticket_categories(event_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_seats_event_id ON public.seats(event_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_seats_status ON public.seats(event_id, status)`,
+    `CREATE INDEX IF NOT EXISTS idx_seat_holds_expires ON public.seat_holds(status, expires_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_demo_payments_user ON public.demo_payments(user_id)`,
+  ];
 
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_idempotency_key
-      ON bookings(idempotency_key) WHERE idempotency_key IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS idx_ticket_categories_event_id ON ticket_categories(event_id);
-    CREATE INDEX IF NOT EXISTS idx_seats_event_id ON seats(event_id);
-    CREATE INDEX IF NOT EXISTS idx_seats_status ON seats(event_id, status);
-    CREATE INDEX IF NOT EXISTS idx_seat_holds_expires ON seat_holds(status, expires_at);
-    CREATE INDEX IF NOT EXISTS idx_demo_payments_user ON demo_payments(user_id);
-  `);
+  for (const sql of statements) {
+    await executor.query(sql);
+  }
 }
 
 export const phase2SeatingCheckoutMigration: Migration = {

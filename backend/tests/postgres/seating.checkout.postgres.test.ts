@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { createPostgresApp } from '../../src/db/postgres/createPostgresApp';
-import { initializePostgresSchema, resetPostgresSchema } from '../../src/db/postgres/schema';
+import { resetAndInitializePostgresSchema } from '../../src/db/postgres/schema';
 import { createAuthUser, createEventAsAdmin, TEST_JWT_SECRET } from './api/apiFixtures';
 import {
   assertTestDatabaseConnectivity,
@@ -33,8 +33,7 @@ describe('PostgreSQL Phase 2 seating + Phase 3 checkout', () => {
     process.env.DATABASE_DRIVER = 'postgres';
 
     const pool = getTestPool();
-    await resetPostgresSchema(pool);
-    await initializePostgresSchema(pool);
+    await resetAndInitializePostgresSchema(pool);
   });
 
   afterEach(() => {
