@@ -50,16 +50,26 @@ describe('Phase 2/3 seating selection and demo checkout UI', () => {
     vi.unstubAllGlobals();
   });
 
-  function queueFetch(...responses: Array<Response | Promise<Response>>) {
-    let index = 0;
-    fetchMock.mockImplementation(async (input) => {
+  function installFetchRouter(
+    handlers: Array<{ match: RegExp | string; response: Response | (() => Response) }>
+  ) {
+    fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
       const discovery = discoveryActivityResponse(url);
       if (discovery) return discovery;
-      if (index >= responses.length) {
-        throw new Error(`Unexpected fetch: ${url}`);
+
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const key = `${method} ${url}`;
+      const handler = handlers.find((entry) => {
+        if (typeof entry.match === 'string') {
+          return key.includes(entry.match) || url.includes(entry.match);
+        }
+        return entry.match.test(key) || entry.match.test(url);
+      });
+      if (!handler) {
+        throw new Error(`Unexpected fetch: ${key}`);
       }
-      return responses[index++];
+      return typeof handler.response === 'function' ? handler.response() : handler.response;
     });
   }
 
@@ -67,39 +77,48 @@ describe('Phase 2/3 seating selection and demo checkout UI', () => {
     const user = userEvent.setup();
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
-    queueFetch(
-      createJsonResponse({
-        seatingMode: 'reserved',
-        seats: [sampleSeat, sampleSeat2],
-      }),
-      createJsonResponse({
-        categories: [
+    installFetchRouter([
+      {
+        match: '/api/events/7/seats',
+        response: createJsonResponse({
+          seatingMode: 'reserved',
+          seats: [sampleSeat, sampleSeat2],
+        }),
+      },
+      {
+        match: '/api/events/7/categories',
+        response: createJsonResponse({
+          categories: [
+            {
+              id: 2,
+              eventId: 7,
+              code: 'GOLD',
+              name: 'Gold',
+              price: 2000,
+              capacity: 2,
+              availableCount: 2,
+              sortOrder: 1,
+            },
+          ],
+        }),
+      },
+      {
+        match: '/api/events/7/holds',
+        response: createJsonResponse(
           {
-            id: 2,
-            eventId: 7,
-            code: 'GOLD',
-            name: 'Gold',
-            price: 2000,
-            capacity: 2,
-            availableCount: 2,
-            sortOrder: 1,
+            hold: {
+              id: 55,
+              userId: 1,
+              eventId: 7,
+              status: 'active',
+              expiresAt,
+              seatIds: [11, 12],
+            },
           },
-        ],
-      }),
-      createJsonResponse(
-        {
-          hold: {
-            id: 55,
-            userId: 1,
-            eventId: 7,
-            status: 'active',
-            expiresAt,
-            seatIds: [11, 12],
-          },
-        },
-        201
-      )
-    );
+          201
+        ),
+      },
+    ]);
 
     render(
       <MemoryRouter initialEntries={['/events/7/select-seats']}>
@@ -127,79 +146,88 @@ describe('Phase 2/3 seating selection and demo checkout UI', () => {
     const user = userEvent.setup();
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
-    queueFetch(
-      createJsonResponse({
-        notice: 'EventHub demo checkout — no real money is deducted',
-        methods: [
-          { id: 'upi', label: 'UPI' },
-          { id: 'card', label: 'Credit / Debit Card' },
-          { id: 'netbanking', label: 'Net Banking' },
-          { id: 'wallet', label: 'Wallet' },
-        ],
-        accounts: [
-          {
-            id: 'upi-success',
-            method: 'upi',
-            label: 'demo@eventhub (success)',
-            outcome: 'success',
-            hint: 'Predefined demo UPI ID',
-          },
-        ],
-      }),
-      createJsonResponse({
-        eventId: 7,
-        holdId: 55,
-        eventName: 'Checkout Showcase',
-        venue: 'Metro Arena',
-        eventDateTime: '2030-08-15T19:00:00.000Z',
-        seats: [
-          {
-            seatId: 11,
-            label: 'A-11',
-            categoryCode: 'GOLD',
-            categoryName: 'Gold',
-            unitPrice: 2000,
-          },
-          {
-            seatId: 12,
-            label: 'A-12',
-            categoryCode: 'GOLD',
-            categoryName: 'Gold',
-            unitPrice: 2000,
-          },
-        ],
-        subtotal: 4000,
-        discountAmount: 400,
-        total: 3600,
-        currency: 'INR',
-        promoCode: 'EVENTHUB10',
-        expiresAt,
-      }),
-      createJsonResponse(
-        {
-          booking: {
-            id: 901,
-            userId: 1,
-            eventId: 7,
-            ticketCount: 2,
-            totalPrice: 3600,
-            bookingDate: '2026-05-01T10:00:00.000Z',
-            status: 'confirmed',
-          },
-          payment: {
-            id: 44,
-            status: 'succeeded',
-            method: 'upi',
-            amount: 3600,
-            currency: 'INR',
-            transactionRef: 'EHDEMO-123',
-            idempotencyKey: 'ui-key-1',
-          },
+    installFetchRouter([
+      {
+        match: '/api/checkout/demo-methods',
+        response: createJsonResponse({
           notice: 'EventHub demo checkout — no real money is deducted',
-        },
-        201
-      )
-    );
+          methods: [
+            { id: 'upi', label: 'UPI' },
+            { id: 'card', label: 'Credit / Debit Card' },
+            { id: 'netbanking', label: 'Net Banking' },
+            { id: 'wallet', label: 'Wallet' },
+          ],
+          accounts: [
+            {
+              id: 'upi-success',
+              method: 'upi',
+              label: 'demo@eventhub (success)',
+              outcome: 'success',
+              hint: 'Predefined demo UPI ID',
+            },
+          ],
+        }),
+      },
+      {
+        match: '/api/checkout/preview',
+        response: createJsonResponse({
+          eventId: 7,
+          holdId: 55,
+          eventName: 'Checkout Showcase',
+          venue: 'Metro Arena',
+          eventDateTime: '2030-08-15T19:00:00.000Z',
+          seats: [
+            {
+              seatId: 11,
+              label: 'A-11',
+              categoryCode: 'GOLD',
+              categoryName: 'Gold',
+              unitPrice: 2000,
+            },
+            {
+              seatId: 12,
+              label: 'A-12',
+              categoryCode: 'GOLD',
+              categoryName: 'Gold',
+              unitPrice: 2000,
+            },
+          ],
+          subtotal: 4000,
+          discountAmount: 400,
+          total: 3600,
+          currency: 'INR',
+          promoCode: 'EVENTHUB10',
+          expiresAt,
+        }),
+      },
+      {
+        match: '/api/checkout/pay',
+        response: createJsonResponse(
+          {
+            booking: {
+              id: 901,
+              userId: 1,
+              eventId: 7,
+              ticketCount: 2,
+              totalPrice: 3600,
+              bookingDate: '2026-05-01T10:00:00.000Z',
+              status: 'confirmed',
+            },
+            payment: {
+              id: 44,
+              status: 'succeeded',
+              method: 'upi',
+              amount: 3600,
+              currency: 'INR',
+              transactionRef: 'EHDEMO-123',
+              idempotencyKey: 'ui-key-1',
+            },
+            notice: 'EventHub demo checkout — no real money is deducted',
+          },
+          201
+        ),
+      },
+    ]);
 
     render(
       <MemoryRouter initialEntries={['/checkout?eventId=7&holdId=55&promo=EVENTHUB10']}>
@@ -209,12 +237,12 @@ describe('Phase 2/3 seating selection and demo checkout UI', () => {
 
     expect(await screen.findByText(/no real money/i)).toBeInTheDocument();
     expect(screen.getByText(/Checkout Showcase/i)).toBeInTheDocument();
-    expect(screen.getByText(/₹3,600\.00|₹3600/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/₹3,600\.00|₹3600/i).length).toBeGreaterThan(0);
 
     const promoInput = screen.getByLabelText(/promo code/i);
     expect(promoInput).toHaveValue('EVENTHUB10');
 
-    await user.click(screen.getByRole('button', { name: /upi/i }));
+    await user.click(screen.getByRole('button', { name: /^UPI$/i }));
     await user.click(screen.getByRole('button', { name: /demo@eventhub/i }));
     await user.click(screen.getByRole('button', { name: /pay ₹|confirm demo payment/i }));
 

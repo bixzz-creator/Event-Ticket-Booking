@@ -7,11 +7,13 @@ import { AdminRoute, ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { AdminPage } from './pages/AdminPage';
 import { BookingsPage } from './pages/BookingsPage';
+import { CheckoutPage } from './pages/CheckoutPage';
 import { EventDetailsPage } from './pages/EventDetailsPage';
 import { EventsPage } from './pages/EventsPage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { SeatSelectionPage } from './pages/SeatSelectionPage';
 
 function AppLayout() {
   const location = useLocation();
@@ -41,10 +43,26 @@ function AppLayout() {
             }
           />
           <Route
+            path="/events/:id/select-seats"
+            element={
+              <ProtectedRoute>
+                <SeatSelectionPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/events/:id"
             element={
               <ProtectedRoute>
                 <EventDetailsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/checkout"
+            element={
+              <ProtectedRoute>
+                <CheckoutPage />
               </ProtectedRoute>
             }
           />

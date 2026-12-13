@@ -4,6 +4,7 @@ import {
   Calendar,
   CheckCircle2,
   Edit3,
+  LayoutGrid,
   Plus,
   PlusCircle,
   RefreshCw,
@@ -16,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminAddSeatsModal } from '../components/AdminAddSeatsModal';
 import { AdminDeleteEventModal } from '../components/AdminDeleteEventModal';
 import { AdminEventFormModal } from '../components/AdminEventFormModal';
+import { AdminSeatingModal } from '../components/AdminSeatingModal';
 import { Button } from '../components/Button';
 import { DisplayHeading } from '../components/DisplayHeading';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -30,6 +32,7 @@ type ActiveModal =
   | { type: 'edit'; event: EventItem }
   | { type: 'delete'; event: EventItem }
   | { type: 'addSeats'; event: EventItem }
+  | { type: 'seating'; event: EventItem }
   | null;
 
 export function AdminPage() {
@@ -370,6 +373,15 @@ export function AdminPage() {
                             <Button
                               variant="secondary"
                               size="sm"
+                              onClick={() => setActiveModal({ type: 'seating', event })}
+                            >
+                              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                              Seating
+                            </Button>
+
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => setActiveModal({ type: 'edit', event })}
                             >
                               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -444,7 +456,7 @@ export function AdminPage() {
                       </div>
                     </dl>
 
-                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
                       <Button
                         variant="primary"
                         onClick={() => setActiveModal({ type: 'addSeats', event })}
@@ -452,6 +464,15 @@ export function AdminPage() {
                       >
                         <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
                         Add Seats
+                      </Button>
+
+                      <Button
+                        variant="secondary"
+                        onClick={() => setActiveModal({ type: 'seating', event })}
+                        className="h-11 w-full px-3 text-xs"
+                      >
+                        <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                        Seating
                       </Button>
 
                       <Button
@@ -507,6 +528,14 @@ export function AdminPage() {
 
       {activeModal?.type === 'addSeats' && (
         <AdminAddSeatsModal
+          event={activeModal.event}
+          onClose={() => setActiveModal(null)}
+          onSuccess={handleMutationSuccess}
+        />
+      )}
+
+      {activeModal?.type === 'seating' && (
+        <AdminSeatingModal
           event={activeModal.event}
           onClose={() => setActiveModal(null)}
           onSuccess={handleMutationSuccess}

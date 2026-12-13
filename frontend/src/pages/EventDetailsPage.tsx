@@ -1,6 +1,6 @@
 import { CalendarPlus, Heart, Share2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BookingModal } from '../components/BookingModal';
 import { Button } from '../components/Button';
 import { DisplayHeading } from '../components/DisplayHeading';
@@ -12,6 +12,7 @@ import {
   getWishlistApi,
   removeWishlistApi,
 } from '../services/discoveryApi';
+import { getEventSeatsApi } from '../services/seatingApi';
 import { getErrorMessage } from '../services/api';
 import { DetailedEvent } from '../types/eventDetails';
 import { EventItem } from '../types/event';
@@ -34,6 +35,7 @@ function toEventItem(event: DetailedEvent): EventItem {
 
 export function EventDetailsPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const eventId = Number(id);
   const [event, setEvent] = useState<DetailedEvent | null>(null);
   const [relatedEvents, setRelatedEvents] = useState<
@@ -142,6 +144,20 @@ export function EventDetailsPage() {
       setShareMessage('Could not download calendar file');
       window.setTimeout(() => setShareMessage(''), 2500);
     }
+  }
+
+  async function handleBookNow() {
+    if (!event || event.isSoldOut) return;
+    try {
+      const layout = await getEventSeatsApi(event.id);
+      if (layout.seatingMode === 'reserved' && layout.seats.length > 0) {
+        navigate(`/events/${event.id}/select-seats`);
+        return;
+      }
+    } catch {
+      // Fall back to general admission modal
+    }
+    setBookingOpen(true);
   }
 
   if (isLoading) {
@@ -349,7 +365,7 @@ export function EventDetailsPage() {
                 variant="primary"
                 className="flex-1"
                 disabled={event.isSoldOut}
-                onClick={() => setBookingOpen(true)}
+                onClick={() => void handleBookNow()}
               >
                 Book Now
               </Button>
@@ -385,7 +401,7 @@ export function EventDetailsPage() {
           variant="primary"
           className="w-full"
           disabled={event.isSoldOut}
-          onClick={() => setBookingOpen(true)}
+          onClick={() => void handleBookNow()}
         >
           Book Now
         </Button>

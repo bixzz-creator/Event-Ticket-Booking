@@ -47,6 +47,22 @@ export function discoveryActivityResponse(url: string): Response | null {
     return createJsonResponse({ items: [], page: 1, pageSize: 12, total: 0, hasMore: false });
   }
 
+  if (url.includes('/api/events/') && url.includes('/seats')) {
+    return createJsonResponse({ seatingMode: 'ga', seats: [] });
+  }
+
+  if (url.includes('/api/events/') && url.includes('/categories')) {
+    return createJsonResponse({ categories: [] });
+  }
+
+  if (url.includes('/api/checkout/')) {
+    return createJsonResponse({
+      notice: 'EventHub demo checkout — no real money is deducted',
+      methods: [],
+      accounts: [],
+    });
+  }
+
   return createJsonResponse({ items: [] });
 }
 
