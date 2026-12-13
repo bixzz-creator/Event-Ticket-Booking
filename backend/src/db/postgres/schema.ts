@@ -59,6 +59,13 @@ export async function resetPostgresSchema(db: PostgresExecutor): Promise<void> {
   await assertDestructiveSchemaTarget(db);
 
   await db.query(`
+    DROP TABLE IF EXISTS booking_seats CASCADE;
+    DROP TABLE IF EXISTS demo_payments CASCADE;
+    DROP TABLE IF EXISTS seat_hold_items CASCADE;
+    DROP TABLE IF EXISTS seat_holds CASCADE;
+    DROP TABLE IF EXISTS seats CASCADE;
+    DROP TABLE IF EXISTS ticket_categories CASCADE;
+    DROP TABLE IF EXISTS promo_codes CASCADE;
     DROP TABLE IF EXISTS search_history CASCADE;
     DROP TABLE IF EXISTS recently_viewed_events CASCADE;
     DROP TABLE IF EXISTS wishlists CASCADE;
