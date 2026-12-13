@@ -81,6 +81,23 @@ import {
   findUserById,
   type PublicUser,
 } from './userRepository';
+import {
+  getUserPasswordHash,
+  getUserProfile,
+  updateUserPasswordHash,
+  updateUserProfile,
+} from './profileRepository';
+import {
+  createReview,
+  deleteReview,
+  eventExists,
+  findReviewById,
+  listApprovedReviewsForEvent,
+  moderateReview,
+  type ReviewModerationStatus,
+  updateReview,
+  userHasConfirmedBooking,
+} from './reviewRepository';
 import bcrypt from 'bcrypt';
 import { signAuthToken, verifyAuthToken } from '../../utils/jwt';
 import { parsePositiveId } from '../../utils/params';
@@ -89,6 +106,45 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 const BCRYPT_SALT_ROUNDS = 10;
 const INVALID_CREDENTIALS_ERROR = 'Invalid email or password';
+
+function parseFavoriteCategories(
+  value: unknown
+): { ok: true; value: string[] } | { ok: false } {
+  if (value === undefined) {
+    return { ok: true, value: [] };
+  }
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    value: value.map((item) => item.trim()).filter(Boolean),
+  };
+}
+
+function parseReviewRating(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 5) {
+    return null;
+  }
+  return value;
+}
+
+function parseReviewBody(value: unknown): string | null {
+  if (value === undefined || value === null) {
+    return '';
+  }
+  if (typeof value !== 'string') {
+    return null;
+  }
+  return value.trim();
+}
+
+function parseModerationStatus(value: unknown): ReviewModerationStatus | null {
+  if (value === 'pending' || value === 'approved' || value === 'hidden') {
+    return value;
+  }
+  return null;
+}
 
 interface AuthenticatedRequest extends Request {
   user?: PublicUser;
@@ -842,6 +898,182 @@ export function createPostgresApp(pool?: Pool): Express {
   );
 
   app.get(
+    '/api/events/:id/reviews',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      if (!(await eventExists(activePool, eventId))) {
+        res.status(404).json({ error: 'Event not found' });
+        return;
+      }
+      const reviews = await listApprovedReviewsForEvent(activePool, eventId);
+      res.status(200).json({ reviews });
+    })
+  );
+
+  app.post(
+    '/api/events/:id/reviews',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      if (!(await eventExists(activePool, eventId))) {
+        res.status(404).json({ error: 'Event not found' });
+        return;
+      }
+
+      const rating = parseReviewRating((req.body as { rating?: unknown })?.rating);
+      if (rating === null) {
+        res.status(400).json({ error: 'rating must be an integer between 1 and 5' });
+        return;
+      }
+      const body = parseReviewBody((req.body as { body?: unknown })?.body);
+      if (body === null) {
+        res.status(400).json({ error: 'body must be a string' });
+        return;
+      }
+
+      if (!(await userHasConfirmedBooking(activePool, req.user.id, eventId))) {
+        res.status(403).json({
+          error: 'A confirmed booking for this event is required to leave a review',
+        });
+        return;
+      }
+
+      try {
+        const review = await createReview(activePool, {
+          userId: req.user.id,
+          eventId,
+          rating,
+          body,
+        });
+        res.status(201).json({ review });
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          res.status(409).json({ error: 'You have already reviewed this event' });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to create review' });
+      }
+    })
+  );
+
+  app.put(
+    '/api/reviews/:id',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const reviewId = parsePositiveId(req.params.id);
+      if (reviewId === null) {
+        res.status(400).json({ error: 'Invalid review ID' });
+        return;
+      }
+      const existing = await findReviewById(activePool, reviewId);
+      if (!existing) {
+        res.status(404).json({ error: 'Review not found' });
+        return;
+      }
+      if (existing.userId !== req.user.id) {
+        res.status(403).json({ error: 'You can only edit your own reviews' });
+        return;
+      }
+      const rating = parseReviewRating((req.body as { rating?: unknown })?.rating);
+      if (rating === null) {
+        res.status(400).json({ error: 'rating must be an integer between 1 and 5' });
+        return;
+      }
+      const body = parseReviewBody((req.body as { body?: unknown })?.body);
+      if (body === null) {
+        res.status(400).json({ error: 'body must be a string' });
+        return;
+      }
+      const review = await updateReview(activePool, reviewId, { rating, body });
+      if (!review) {
+        res.status(404).json({ error: 'Review not found' });
+        return;
+      }
+      res.status(200).json({ review });
+    })
+  );
+
+  app.delete(
+    '/api/reviews/:id',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const reviewId = parsePositiveId(req.params.id);
+      if (reviewId === null) {
+        res.status(400).json({ error: 'Invalid review ID' });
+        return;
+      }
+      const existing = await findReviewById(activePool, reviewId);
+      if (!existing) {
+        res.status(404).json({ error: 'Review not found' });
+        return;
+      }
+      if (existing.userId !== req.user.id && req.user.role !== 'admin') {
+        res.status(403).json({ error: 'You can only delete your own reviews' });
+        return;
+      }
+      await deleteReview(activePool, reviewId);
+      res.status(200).json({ deleted: true });
+    })
+  );
+
+  app.patch(
+    '/api/admin/reviews/:id/moderate',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const reviewId = parsePositiveId(req.params.id);
+      if (reviewId === null) {
+        res.status(400).json({ error: 'Invalid review ID' });
+        return;
+      }
+      const moderationStatus = parseModerationStatus(
+        (req.body as { moderationStatus?: unknown })?.moderationStatus
+      );
+      if (!moderationStatus) {
+        res.status(400).json({
+          error: 'moderationStatus must be one of pending, approved, or hidden',
+        });
+        return;
+      }
+      const review = await moderateReview(activePool, reviewId, moderationStatus);
+      if (!review) {
+        res.status(404).json({ error: 'Review not found' });
+        return;
+      }
+      res.status(200).json({ review });
+    })
+  );
+
+  app.get(
     '/api/events/:id',
     authenticate,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
@@ -1510,6 +1742,134 @@ export function createPostgresApp(pool?: Pool): Express {
       } catch {
         res.status(500).json({ error: 'Failed to process demo checkout' });
       }
+    })
+  );
+
+  app.get(
+    '/api/me/profile',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const profile = await getUserProfile(activePool, req.user.id);
+      if (!profile) {
+        res.status(404).json({ error: 'Profile not found' });
+        return;
+      }
+      res.status(200).json({ profile });
+    })
+  );
+
+  app.put(
+    '/api/me/profile',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        name?: unknown;
+        preferredCity?: unknown;
+        favoriteCategories?: unknown;
+      };
+
+      const current = await getUserProfile(activePool, req.user.id);
+      if (!current) {
+        res.status(404).json({ error: 'Profile not found' });
+        return;
+      }
+
+      let name = current.name;
+      if (body.name !== undefined) {
+        if (typeof body.name !== 'string' || !body.name.trim()) {
+          res.status(400).json({ error: 'Name must be a non-empty string' });
+          return;
+        }
+        name = body.name.trim();
+      }
+
+      let preferredCity = current.preferredCity;
+      if (body.preferredCity !== undefined) {
+        if (body.preferredCity === null) {
+          preferredCity = null;
+        } else if (typeof body.preferredCity === 'string') {
+          const trimmed = body.preferredCity.trim();
+          preferredCity = trimmed.length > 0 ? trimmed : null;
+        } else {
+          res.status(400).json({ error: 'preferredCity must be a string or null' });
+          return;
+        }
+      }
+
+      let favoriteCategories = current.favoriteCategories;
+      if (body.favoriteCategories !== undefined) {
+        const parsed = parseFavoriteCategories(body.favoriteCategories);
+        if (!parsed.ok) {
+          res.status(400).json({ error: 'favoriteCategories must be an array of strings' });
+          return;
+        }
+        favoriteCategories = parsed.value;
+      }
+
+      const profile = await updateUserProfile(activePool, req.user.id, {
+        name,
+        preferredCity,
+        favoriteCategories,
+      });
+      if (!profile) {
+        res.status(404).json({ error: 'Profile not found' });
+        return;
+      }
+      res.status(200).json({ profile });
+    })
+  );
+
+  app.put(
+    '/api/me/password',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        currentPassword?: unknown;
+        newPassword?: unknown;
+      };
+
+      if (typeof body.currentPassword !== 'string' || !body.currentPassword) {
+        res.status(400).json({ error: 'Current password is required' });
+        return;
+      }
+      if (typeof body.newPassword !== 'string' || !body.newPassword) {
+        res.status(400).json({ error: 'New password is required' });
+        return;
+      }
+      if (body.newPassword.length < MIN_PASSWORD_LENGTH) {
+        res.status(400).json({ error: 'Password must be at least 8 characters long' });
+        return;
+      }
+
+      const existingHash = await getUserPasswordHash(activePool, req.user.id);
+      if (!existingHash) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+
+      const matches = await bcrypt.compare(body.currentPassword, existingHash);
+      if (!matches) {
+        res.status(401).json({ error: 'Current password is incorrect' });
+        return;
+      }
+
+      const nextHash = await bcrypt.hash(body.newPassword, BCRYPT_SALT_ROUNDS);
+      await updateUserPasswordHash(activePool, req.user.id, nextHash);
+      res.status(200).json({ message: 'Password updated successfully' });
     })
   );
 

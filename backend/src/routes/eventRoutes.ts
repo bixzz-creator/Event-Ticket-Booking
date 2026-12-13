@@ -14,6 +14,10 @@ import {
   getEventDetailsHandler,
 } from '../controllers/eventDetailsController';
 import {
+  createEventReviewHandler,
+  listEventReviewsHandler,
+} from '../controllers/reviewController';
+import {
   createHoldHandler,
   listCategoriesHandler,
   listSeatsHandler,
@@ -31,6 +35,8 @@ router.get('/', authenticate, listEvents);
 router.get('/:id/calendar.ics', authenticate, getEventCalendarHandler);
 router.get('/:id/categories', authenticate, listCategoriesHandler);
 router.get('/:id/seats', authenticate, listSeatsHandler);
+router.get('/:id/reviews', authenticate, listEventReviewsHandler);
+router.post('/:id/reviews', authenticate, createEventReviewHandler);
 router.get('/:id', authenticate, getEventDetailsHandler);
 router.post('/', authenticate, requireAdmin, createEventHandler);
 router.post('/:id/add-seats', authenticate, requireAdmin, addEventSeatsHandler);

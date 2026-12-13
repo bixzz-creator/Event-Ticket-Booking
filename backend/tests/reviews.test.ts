@@ -200,7 +200,7 @@ describe('Phase 5 event ratings and reviews', () => {
 
   it('rejects cancelled bookings for review eligibility and invalid ratings', async () => {
     const app = createApp();
-    const { buyer, eventId, booking } = await createEventAndBooking(app);
+    const { admin, buyer, eventId, booking } = await createEventAndBooking(app);
 
     const cancelRes = await request(app)
       .post(`/api/bookings/${booking.id}/cancel`)
@@ -213,10 +213,30 @@ describe('Phase 5 event ratings and reviews', () => {
       .send({ rating: 5, body: 'Still reviewing' });
     expect(afterCancel.status).toBe(403);
 
-    const { buyer: buyer2, eventId: eventId2 } = await createEventAndBooking(app);
+    const event2Res = await request(app)
+      .post('/api/events')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        eventCode: 'EVT-REV-002',
+        name: 'Second Review Night',
+        venue: 'City Hall',
+        category: 'Music',
+        eventDateTime: '2030-12-01T18:00:00.000Z',
+        ticketPrice: 120,
+        availableSeats: 20,
+      });
+    expect(event2Res.status).toBe(201);
+    const eventId2 = event2Res.body.event.id as number;
+
+    const book2 = await request(app)
+      .post(`/api/events/${eventId2}/book`)
+      .set('Authorization', `Bearer ${buyer.token}`)
+      .send({ tickets: 1 });
+    expect(book2.status).toBe(201);
+
     const badRating = await request(app)
       .post(`/api/events/${eventId2}/reviews`)
-      .set('Authorization', `Bearer ${buyer2.token}`)
+      .set('Authorization', `Bearer ${buyer.token}`)
       .send({ rating: 6, body: 'Too high' });
     expect(badRating.status).toBe(400);
   });

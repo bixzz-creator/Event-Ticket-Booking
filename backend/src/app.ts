@@ -6,6 +6,7 @@ import checkoutRoutes from './routes/checkoutRoutes';
 import discoveryRoutes from './routes/discoveryRoutes';
 import eventRoutes from './routes/eventRoutes';
 import meRoutes from './routes/meRoutes';
+import reviewRoutes, { adminReviewRouter } from './routes/reviewRoutes';
 import ticketRoutes from './routes/ticketRoutes';
 
 function createCorsMiddleware() {
@@ -49,6 +50,8 @@ export function createApp() {
   app.use('/api/checkout', checkoutRoutes);
   app.use('/api/tickets', ticketRoutes);
   app.use('/api/admin/tickets', ticketRoutes);
+  app.use('/api/reviews', reviewRoutes);
+  app.use('/api/admin/reviews', adminReviewRouter);
   app.use('/api/me', meRoutes);
 
   return app;

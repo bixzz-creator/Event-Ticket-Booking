@@ -1,4 +1,9 @@
 import { Router } from 'express';
+import {
+  changeMyPasswordHandler,
+  getMyProfileHandler,
+  updateMyProfileHandler,
+} from '../controllers/profileController';
 import { listMyPaymentsHandler } from '../controllers/ticketController';
 import {
   addRecentlyViewedHandler,
@@ -15,6 +20,10 @@ import { authenticate } from '../middleware/authMiddleware';
 const router = Router();
 
 router.use(authenticate);
+
+router.get('/profile', getMyProfileHandler);
+router.put('/profile', updateMyProfileHandler);
+router.put('/password', changeMyPasswordHandler);
 
 router.get('/payments', listMyPaymentsHandler);
 
