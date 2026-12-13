@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { writeAuditLog } from '../db/auditRepository';
 import {
   createReview,
   deleteReview,
@@ -207,6 +208,14 @@ export function moderateReviewHandler(req: AuthenticatedRequest, res: Response):
     res.status(404).json({ error: 'Review not found' });
     return;
   }
+
+  writeAuditLog({
+    adminUserId: req.user.id,
+    action: 'review.moderate',
+    entityType: 'review',
+    entityId: review.id,
+    details: { moderationStatus },
+  });
 
   res.status(200).json({ review });
 }

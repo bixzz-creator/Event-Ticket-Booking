@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { writeAuditLog } from '../db/auditRepository';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import {
   createSeatHold,
@@ -107,6 +108,17 @@ export function upsertSeatingHandler(req: AuthenticatedRequest, res: Response): 
       res.status(400).json({ error: 'Invalid seating configuration' });
       return;
     }
+
+    writeAuditLog({
+      adminUserId: req.user.id,
+      action: 'seating.upsert',
+      entityType: 'event',
+      entityId: eventId,
+      details: {
+        seatingMode: body.seatingMode,
+        seatCount: result.seatCount,
+      },
+    });
 
     res.status(200).json({
       seatingMode: body.seatingMode,

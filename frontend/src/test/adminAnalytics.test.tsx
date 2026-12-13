@@ -246,7 +246,7 @@ describe('EventHub Admin Analytics Dashboard', () => {
     const analytics = await screen.findByTestId('admin-analytics-panel');
     expect(within(analytics).getByText(/12/)).toBeInTheDocument();
     expect(within(analytics).getByText(/18,?500|₹18,500/i)).toBeInTheDocument();
-    expect(within(analytics).getByText(/Neon Skyline Concert/i)).toBeInTheDocument();
+    expect(within(analytics).getAllByText(/Neon Skyline Concert/i).length).toBeGreaterThan(0);
     expect(within(analytics).getByText(/58%/)).toBeInTheDocument();
     expect(within(analytics).getByText(/upi/i)).toBeInTheDocument();
 
@@ -273,7 +273,7 @@ describe('EventHub Admin Analytics Dashboard', () => {
     const ops = await screen.findByTestId('admin-operations-panel');
     expect(within(ops).getByText('TEAL20')).toBeInTheDocument();
     expect(within(ops).getByText(/Amazing night/i)).toBeInTheDocument();
-    expect(within(ops).getByText(/buyer@example.com/i)).toBeInTheDocument();
+    expect(within(ops).getAllByText(/buyer@example.com/i).length).toBeGreaterThan(0);
 
     await user.click(within(ops).getByRole('button', { name: /approve/i }));
     await waitFor(() => {

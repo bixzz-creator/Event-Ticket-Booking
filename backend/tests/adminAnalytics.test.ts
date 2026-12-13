@@ -427,9 +427,9 @@ describe('Phase 7 advanced admin dashboard APIs', () => {
       .post(`/api/bookings/${bookingId}/refund`)
       .set('Authorization', `Bearer ${admin.token}`)
       .send({ reason: 'Admin courtesy refund' });
-    expect([200, 400, 409]).toContain(refundRes.status);
+    expect([200, 201, 400, 409]).toContain(refundRes.status);
 
-    if (refundRes.status === 200) {
+    if (refundRes.status === 200 || refundRes.status === 201) {
       const auditAfterRefund = await request(app)
         .get('/api/admin/audit-logs')
         .set('Authorization', `Bearer ${admin.token}`);

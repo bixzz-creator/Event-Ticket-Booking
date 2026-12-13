@@ -116,6 +116,18 @@ import {
   listHelpFaqs,
   listSupportTicketsForUser,
 } from './supportRepository';
+import {
+  buildBookingsCsv,
+  createPromo,
+  deletePromo,
+  getAdminAnalytics,
+  listAdminBookings,
+  listAdminPayments,
+  listAdminReviews,
+  listPromos,
+  updatePromo,
+} from './adminAnalyticsRepository';
+import { listAuditLogs, writeAuditLog } from './auditRepository';
 import { answerChatbotMessage } from '../../services/chatbot';
 import { isValidSupportStatus } from '../supportRepository';
 import bcrypt from 'bcrypt';
@@ -795,6 +807,16 @@ export function createPostgresApp(pool?: Pool): Express {
           res.status(400).json({ error: 'Invalid seating configuration' });
           return;
         }
+        await writeAuditLog(activePool, {
+          adminUserId: req.user.id,
+          action: 'seating.upsert',
+          entityType: 'event',
+          entityId: eventId,
+          details: {
+            seatingMode: body.seatingMode,
+            seatCount: result.seatCount,
+          },
+        });
         res.status(200).json({
           seatingMode: body.seatingMode,
           categories: result.categories,
@@ -1089,6 +1111,13 @@ export function createPostgresApp(pool?: Pool): Express {
         res.status(404).json({ error: 'Review not found' });
         return;
       }
+      await writeAuditLog(activePool, {
+        adminUserId: req.user.id,
+        action: 'review.moderate',
+        entityType: 'review',
+        entityId: review.id,
+        details: { moderationStatus },
+      });
       res.status(200).json({ review });
     })
   );
@@ -1455,6 +1484,20 @@ export function createPostgresApp(pool?: Pool): Express {
           amount: result.refund.amount,
           metadata: { refundId: result.refund.id },
         });
+
+        if (req.user.role === 'admin') {
+          await writeAuditLog(activePool, {
+            adminUserId: req.user.id,
+            action: 'booking.refund',
+            entityType: 'booking',
+            entityId: result.booking.id,
+            details: {
+              refundId: result.refund.id,
+              amount: result.refund.amount,
+              reason,
+            },
+          });
+        }
 
         res.status(201).json({
           refund: result.refund,
@@ -2333,7 +2376,309 @@ export function createPostgresApp(pool?: Pool): Express {
         res.status(404).json({ error: 'Support ticket not found' });
         return;
       }
+      await writeAuditLog(activePool, {
+        adminUserId: req.user.id,
+        action: 'support.reply',
+        entityType: 'support_ticket',
+        entityId: ticket.id,
+        details: { status: ticket.status },
+      });
       res.status(201).json({ ticket });
+    })
+  );
+
+  app.get(
+    '/api/admin/analytics',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      try {
+        const payload = await getAdminAnalytics(activePool);
+        res.status(200).json(payload);
+      } catch {
+        res.status(500).json({ error: 'Failed to load analytics' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/admin/promos',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      try {
+        res.status(200).json({ promos: await listPromos(activePool) });
+      } catch {
+        res.status(500).json({ error: 'Failed to load promo codes' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/admin/promos',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        code?: unknown;
+        description?: unknown;
+        discountType?: unknown;
+        discountValue?: unknown;
+        eventId?: unknown;
+        maxRedemptions?: unknown;
+        isActive?: unknown;
+        expiresAt?: unknown;
+      };
+      if (typeof body.code !== 'string' || !body.code.trim()) {
+        res.status(400).json({ error: 'code is required' });
+        return;
+      }
+      if (body.discountType !== 'percent' && body.discountType !== 'flat') {
+        res.status(400).json({ error: 'discountType must be percent or flat' });
+        return;
+      }
+      if (
+        typeof body.discountValue !== 'number' ||
+        !Number.isFinite(body.discountValue) ||
+        body.discountValue <= 0
+      ) {
+        res.status(400).json({ error: 'discountValue must be a positive number' });
+        return;
+      }
+      try {
+        const promo = await createPromo(activePool, {
+          code: body.code,
+          description: typeof body.description === 'string' ? body.description : null,
+          discountType: body.discountType,
+          discountValue: body.discountValue,
+          eventId: typeof body.eventId === 'number' ? body.eventId : null,
+          maxRedemptions: typeof body.maxRedemptions === 'number' ? body.maxRedemptions : null,
+          isActive: body.isActive !== false,
+          expiresAt: typeof body.expiresAt === 'string' ? body.expiresAt : null,
+        });
+        await writeAuditLog(activePool, {
+          adminUserId: req.user.id,
+          action: 'promo.create',
+          entityType: 'promo',
+          entityId: promo.id,
+          details: {
+            code: promo.code,
+            discountType: promo.discountType,
+            discountValue: promo.discountValue,
+          },
+        });
+        res.status(201).json({ promo });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/UNIQUE|unique/i.test(message)) {
+          res.status(409).json({ error: 'Promo code already exists' });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to create promo code' });
+      }
+    })
+  );
+
+  app.put(
+    '/api/admin/promos/:id',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const promoId = parsePositiveId(req.params.id);
+      if (promoId === null) {
+        res.status(400).json({ error: 'Invalid promo ID' });
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        description?: unknown;
+        discountValue?: unknown;
+        maxRedemptions?: unknown;
+        isActive?: unknown;
+        expiresAt?: unknown;
+        eventId?: unknown;
+      };
+      try {
+        const promo = await updatePromo(activePool, promoId, {
+          description: typeof body.description === 'string' ? body.description : undefined,
+          discountValue: typeof body.discountValue === 'number' ? body.discountValue : undefined,
+          maxRedemptions:
+            body.maxRedemptions === null
+              ? null
+              : typeof body.maxRedemptions === 'number'
+                ? body.maxRedemptions
+                : undefined,
+          isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined,
+          expiresAt:
+            body.expiresAt === null
+              ? null
+              : typeof body.expiresAt === 'string'
+                ? body.expiresAt
+                : undefined,
+          eventId:
+            body.eventId === null
+              ? null
+              : typeof body.eventId === 'number'
+                ? body.eventId
+                : undefined,
+        });
+        if (!promo) {
+          res.status(404).json({ error: 'Promo code not found' });
+          return;
+        }
+        await writeAuditLog(activePool, {
+          adminUserId: req.user.id,
+          action: 'promo.update',
+          entityType: 'promo',
+          entityId: promo.id,
+          details: { code: promo.code, isActive: promo.isActive },
+        });
+        res.status(200).json({ promo });
+      } catch {
+        res.status(500).json({ error: 'Failed to update promo code' });
+      }
+    })
+  );
+
+  app.delete(
+    '/api/admin/promos/:id',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const promoId = parsePositiveId(req.params.id);
+      if (promoId === null) {
+        res.status(400).json({ error: 'Invalid promo ID' });
+        return;
+      }
+      try {
+        const deleted = await deletePromo(activePool, promoId);
+        if (!deleted) {
+          res.status(404).json({ error: 'Promo code not found' });
+          return;
+        }
+        await writeAuditLog(activePool, {
+          adminUserId: req.user.id,
+          action: 'promo.delete',
+          entityType: 'promo',
+          entityId: promoId,
+        });
+        res.status(200).json({ deleted: true });
+      } catch {
+        res.status(500).json({ error: 'Failed to delete promo code' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/admin/bookings',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      try {
+        res.status(200).json({ bookings: await listAdminBookings(activePool) });
+      } catch {
+        res.status(500).json({ error: 'Failed to load bookings' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/admin/payments',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      try {
+        res.status(200).json({ payments: await listAdminPayments(activePool) });
+      } catch {
+        res.status(500).json({ error: 'Failed to load payments' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/admin/reviews',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      try {
+        const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+        res.status(200).json({ reviews: await listAdminReviews(activePool, status) });
+      } catch {
+        res.status(500).json({ error: 'Failed to load reviews' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/admin/audit-logs',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      try {
+        res.status(200).json({ logs: await listAuditLogs(activePool) });
+      } catch {
+        res.status(500).json({ error: 'Failed to load audit logs' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/admin/reports/export',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const type = typeof req.query.type === 'string' ? req.query.type : 'bookings';
+      if (type !== 'bookings') {
+        res.status(400).json({ error: 'type must be bookings' });
+        return;
+      }
+      try {
+        const csv = await buildBookingsCsv(activePool);
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="eventhub-bookings.csv"');
+        res.status(200).send(csv);
+      } catch {
+        res.status(500).json({ error: 'Failed to export report' });
+      }
     })
   );
 

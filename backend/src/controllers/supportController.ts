@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { writeAuditLog } from '../db/auditRepository';
 import { answerChatbotMessage } from '../services/chatbot';
 import {
   addAdminSupportTicketReply,
@@ -195,6 +196,17 @@ export function adminReplySupportTicketHandler(req: AuthenticatedRequest, res: R
       res.status(404).json({ error: 'Support ticket not found' });
       return;
     }
+
+    writeAuditLog({
+      adminUserId: req.user.id,
+      action: 'support.reply',
+      entityType: 'support_ticket',
+      entityId: ticket.id,
+      details: {
+        status: ticket.status,
+      },
+    });
+
     res.status(201).json({ ticket });
   } catch (error) {
     if (error instanceof Error && error.message === 'INVALID_STATUS') {

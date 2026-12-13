@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { writeAuditLog } from '../db/auditRepository';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { findEventById } from '../db/eventRepository';
 import { createNotificationWithDelivery } from '../db/notificationRepository';
@@ -218,6 +219,20 @@ export function refundBookingHandler(req: AuthenticatedRequest, res: Response): 
       amount: result.refund.amount,
       metadata: { refundId: result.refund.id },
     });
+
+    if (req.user.role === 'admin') {
+      writeAuditLog({
+        adminUserId: req.user.id,
+        action: 'booking.refund',
+        entityType: 'booking',
+        entityId: result.booking.id,
+        details: {
+          refundId: result.refund.id,
+          amount: result.refund.amount,
+          reason,
+        },
+      });
+    }
 
     res.status(201).json({
       refund: result.refund,
