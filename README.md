@@ -2,7 +2,7 @@
 
 EventHub is an event ticket booking application. Customers can discover events, book general-admission tickets or reserved seats, pay with a clearly labeled demo checkout, and open a digital ticket. Admins manage events, seating, reviews, support, analytics, CSV export, and an audit log.
 
-This repository is the Incubyte assessment project plus later commercial features. The last fully verified commit is `f0625f4` on `feature/commercial-platform-upgrade`. Later QR, PDF, audit-view, and confirmation-ticket work is local and uncommitted. It has targeted tests only. It has not been merged or deployed.
+This repository is the Incubyte assessment project plus later commercial features. The verified application commit is `d4e6b57`. It is on `main` as merge commit `e77c8d7`. That release passed 379 tests, typechecks, and both production builds. Render and Netlify were still serving the previous release when this document was updated.
 
 ## Mandatory assessment features
 
@@ -30,12 +30,7 @@ This repository is the Incubyte assessment project plus later commercial feature
 - Admin analytics from the database, bookings CSV export, and audit records for supported admin actions.
 - Registration email typo suggestion that does not block custom domains.
 
-Uncommitted local work, verified only by the targeted tests in `TEST_REPORT.md`:
-
-- A scannable QR code on confirmed tickets, using the existing signed payload.
-- Real PDF ticket and invoice downloads, opened in Chrome's PDF viewer.
-- An audit-log list on the admin Operations tab.
-- The confirmed booking's ticket card on the "YOU'RE IN!" page, loaded with `GET /api/bookings/me` and `GET /api/tickets/me`.
+Signed QR display, real PDF ticket and invoice downloads, the admin audit-log view, and the confirmation-page ticket card are included in `d4e6b57`.
 
 ## Technology stack and architecture
 
@@ -252,21 +247,25 @@ Refactor and stabilization commits after green tests include `a88cd75` (discover
 
 ## Tests and coverage
 
-The last complete run is recorded in `TEST_REPORT.md`. It is commit `f0625f4`, not the uncommitted files.
+The latest complete run is commit `d4e6b57`, recorded in `TEST_REPORT.md`. It used `--no-coverage`.
 
 | Suite | Result |
 |---|---|
-| SQLite backend with coverage | 26 suites, 194 tests passed |
-| PostgreSQL `eventhub_test` | 9 suites, 59 tests passed |
-| Frontend with coverage | 20 files, 114 tests passed |
-| Total | 367 passed |
+| SQLite backend | 26 suites, 196 tests passed |
+| PostgreSQL `eventhub_test` | 9 suites, 60 tests passed |
+| Frontend | 22 files, 123 tests passed |
+| Total | 379 passed |
+
+Backend and frontend typechecks and production builds exited 0 on that same run.
+
+Coverage below is from the earlier complete run at `f0625f4` (367 tests). It was not recomputed for `d4e6b57`.
 
 | | Statements | Branches | Functions | Lines |
 |---|---:|---:|---:|---:|
-| Backend (SQLite suite) | 71.14% | 59.81% | 83.24% | 71.27% |
-| Frontend | 74.83% | 69.03% | 78.99% | 75.77% |
+| Backend at `f0625f4` (SQLite suite) | 71.14% | 59.81% | 83.24% | 71.27% |
+| Frontend at `f0625f4` | 74.83% | 69.03% | 78.99% | 75.77% |
 
-Backend coverage does not include the PostgreSQL integration run. Typecheck and production builds for backend and frontend exited 0 on that same verification. They were not rerun after the uncommitted changes.
+Backend coverage does not include the PostgreSQL integration run.
 
 ## Screenshots
 
@@ -299,7 +298,7 @@ Cursor was the coding environment for this project. The Cursor agent wrote most 
 
 ChatGPT was used as a second assistant during the assessment for planning and review. Git commits that include that help carry `Co-authored-by: ChatGPT <chatgpt@openai.com>` together with the Cursor trailer. This document does not invent a prompt-by-prompt ChatGPT transcript.
 
-AI output was checked against the repository. The 367-test figure and coverage table come from the completed `f0625f4` run. Later behavior is described only where a targeted test or a saved screenshot exists. Physical QR scanning was not treated as verified just because a QR image was generated.
+AI output was checked against the repository. The 379-test figure is the `d4e6b57` run. The coverage table is the earlier `f0625f4` run and was not recomputed. Physical QR scanning was not treated as verified just because a QR image was generated.
 
 ## Known limitations
 
@@ -307,17 +306,16 @@ AI output was checked against the repository. The 367-test figure and coverage t
 - The signed QR was generated with the `qrcode` library and shown in the browser and in the ticket PDF. It was not scanned with a physical phone camera.
 - Ticket and invoice PDFs are valid PDF documents. `pdfkit` 0.21 was not used because its fontkit build failed to load under Jest.
 - Audit rows are written for supported admin actions. A new database correctly returns an empty audit list until an admin action runs.
-- The full 367-test suites and coverage were not rerun after the uncommitted QR, PDF, audit-view, and confirmation-ticket edits.
+- Coverage percentages in this document are from `f0625f4`. The `d4e6b57` run did not collect coverage.
 - The help chatbot is a local demo. It does not call a paid AI API.
+- Live login, discovery, demo checkout, and digital tickets were not rechecked on `e77c8d7`, because Render and Netlify had not switched to that commit.
 
 ## Repository and deployment
 
 | | Location | Status |
 |---|---|---|
-| GitHub | https://github.com/bixzz-creator/Event-Ticket-Booking | Source repository |
-| Pushed branch | `feature/commercial-platform-upgrade` at `f0625f4` | Pushed. Not merged in this work |
-| Live API | https://event-ticket-booking-967k.onrender.com | Currently deployed API recorded in `frontend/netlify.toml` |
-| Live site | https://eventhub-ticket-booking.netlify.app | Currently deployed frontend. It calls the Render API above |
-| Pending release | Uncommitted local changes on `feature/commercial-platform-upgrade` | Not committed, not merged, and not deployed |
+| GitHub | https://github.com/bixzz-creator/Event-Ticket-Booking | `main` is merge `e77c8d7`, which contains `d4e6b57` |
+| Live API | https://event-ticket-booking-967k.onrender.com | Health returned `{"status":"ok"}`. `GET /api/checkout/demo-methods` returned 404, so this process is still the previous release |
+| Live site | https://eventhub-ticket-booking.netlify.app | Still serving `assets/index-BiY5XXwm.js`. The `d4e6b57` production build emitted `assets/index-CyVhDFxU.js` |
 
-The live Netlify and Render apps are the previously deployed version. They do not include the uncommitted QR, PDF, audit-view, or confirmation-ticket changes. This work did not merge or deploy.
+`main` was pushed. `prompts/` was not committed. Render, Netlify, and Neon each required a signed-in dashboard, so this release was not redeployed and production credentials were not rotated. Production data was not reset. Additive migrations `001` through `006` run when the new API process starts. They have not run on production yet.

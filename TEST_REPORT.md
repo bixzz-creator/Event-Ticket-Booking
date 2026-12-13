@@ -2,9 +2,32 @@
 
 This report records results that were actually run. It does not treat untested behavior as verified.
 
-The last complete automated run is commit `f0625f4` on `feature/commercial-platform-upgrade`. After that commit, local edits were checked with targeted tests only. The full suites, coverage, typecheck, and production builds were not rerun.
+The latest complete automated run is commit `d4e6b57`, now on `main` as merge `e77c8d7`. Coverage percentages in this report are from the earlier complete run at `f0625f4`. They were not recomputed for `d4e6b57`.
 
-## Complete run at `f0625f4`
+## Complete run at `d4e6b57`
+
+Commands were sequential and did not collect coverage.
+
+| Suite | Command | Result |
+|---|---|---|
+| SQLite backend | `npm test -- --runInBand --no-coverage` in `backend` | 26 suites, 196 tests, all passed. 63.753 seconds. Exit 0 |
+| PostgreSQL | `npx jest --config jest.postgres.config.js --runInBand --no-coverage` in `backend` | 9 suites, 60 tests, all passed. 440.008 seconds. Exit 0. `pg` printed an SSL mode warning |
+| Frontend | `npx vitest run --fileParallelism=false` in `frontend` | 22 files, 123 tests, all passed. 128.20 seconds. Exit 0 |
+
+Total: **379 passed**.
+
+jsdom printed `HTMLCanvasElement.getContext` is not implemented, and "Not implemented: navigation to another Document". Those warnings did not fail the frontend run.
+
+| Check | Exit |
+|---|---|
+| Backend `tsc --noEmit` | 0 |
+| Backend `tsc` production build | 0 |
+| Frontend `tsc --noEmit` | 0 |
+| Frontend production build | 0 |
+
+The frontend production build wrote `assets/index-CyVhDFxU.js` and `assets/index-B5Mnw0Ow.css`.
+
+## Coverage run at `f0625f4`
 
 | Suite | Command | Result |
 |---|---|---|
@@ -34,7 +57,7 @@ Backend percentages are from the SQLite coverage run. The PostgreSQL integration
 | Frontend `tsc --noEmit` | 0 |
 | Frontend production build | 0 |
 
-These build commands were not repeated after the uncommitted changes.
+These coverage and build figures belong to `f0625f4` only. The later `d4e6b57` run is the 379-test table above. It did not collect coverage.
 
 ## What that complete run covered
 
@@ -122,22 +145,33 @@ These are manual checks on the local SQLite app (`http://localhost:5173` and `ht
 
 `docs/screenshots/ticket-demo.pdf` and `invoice-demo.pdf` are the files downloaded for the viewer shots. Both responses were HTTP 200 with `Content-Type: application/pdf` and a body starting `%PDF-`.
 
+## Deployment check after merging `e77c8d7`
+
+Checked on 13 December 2026 after `main` was pushed. Production data was not reset.
+
+| Check | Result |
+|---|---|
+| `GET https://event-ticket-booking-967k.onrender.com/api/health` | 200 `{"status":"ok"}` |
+| `GET https://event-ticket-booking-967k.onrender.com/api/checkout/demo-methods` | 404 |
+| `https://eventhub-ticket-booking.netlify.app/` | Still serving `assets/index-BiY5XXwm.js` and `assets/index-DECHtjyU.css` |
+
+The 404 means the running API does not have the checkout routes from `d4e6b57`. The Netlify asset names do not match the `d4e6b57` production build. Live login, event discovery, demo checkout, and digital tickets were therefore not rechecked against this release. Render, Netlify, and Neon each presented a login page, so the new commit was not deployed and previously exposed Neon, JWT, and admin credentials were not rotated from this machine.
+
 ## Explicitly not verified
 
-- The full SQLite, PostgreSQL, and frontend suites after the uncommitted changes.
-- Coverage, typecheck, and production builds after those changes.
+- Coverage for `d4e6b57`. The percentages above are the `f0625f4` run.
 - A physical scan of the QR code.
 - A real payment, a real refund of money, or a live venue scanner.
-- That the deployed Netlify site or Render API currently serves the uncommitted QR, PDF, audit view, or confirmation ticket. Those hosts were not redeployed.
-- Production Neon. Tests that reset schema were limited to `eventhub_test`.
+- Login, discovery, demo checkout, and digital tickets on the live site for `e77c8d7`. The hosts were still the previous release.
+- Production Neon. Tests that reset schema were limited to `eventhub_test`. No production schema reset was run.
 
-## How to repeat the last complete run
+## How to repeat the `d4e6b57` run
 
 From `backend`, with `TEST_DATABASE_URL` pointed at `eventhub_test` and not at production:
 
 ```bash
-npm run test:coverage -- --runInBand
-npx jest --config jest.postgres.config.js --runInBand
+npm test -- --runInBand --no-coverage
+npx jest --config jest.postgres.config.js --runInBand --no-coverage
 npm run typecheck
 npm run build
 ```
@@ -145,9 +179,9 @@ npm run build
 From `frontend`:
 
 ```bash
-npx vitest run --coverage --fileParallelism=false
+npx vitest run --fileParallelism=false
 npm run typecheck
 npm run build
 ```
 
-Do not point `TEST_DATABASE_URL` at the production database.
+The `f0625f4` coverage commands were `npm run test:coverage -- --runInBand` and `npx vitest run --coverage --fileParallelism=false`. Do not point `TEST_DATABASE_URL` at the production database.
