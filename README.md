@@ -45,6 +45,10 @@ Signed QR display, real PDF ticket and invoice downloads, the admin audit-log vi
 
 The browser talks to the Vite dev server on port 5173. Vite proxies `/api` to the Express API on port 3001. The API uses one driver at a time. `DATABASE_DRIVER=sqlite` uses the local file. `DATABASE_DRIVER=postgres` uses `DATABASE_URL`. Schema changes are additive migrations `001` through `006`, applied when the process starts. PostgreSQL destructive test setup is allowed only for a database named `eventhub_test` that is not the production URL.
 
+## Architecture trade-offs
+
+The SQLite API is split into routes, controllers, services, and repositories. The PostgreSQL API repeats validation, auth, and route handlers inside `backend/src/db/postgres/createPostgresApp.ts`. Production must set `CORS_ORIGIN`; an empty value leaves CORS open. Details, evidence, and the deferred refactor are in [docs/CODE_QUALITY.md](docs/CODE_QUALITY.md).
+
 ## Local setup
 
 Requirements: Node.js, npm, and Git. PostgreSQL is required only for `npm run test:postgres`.

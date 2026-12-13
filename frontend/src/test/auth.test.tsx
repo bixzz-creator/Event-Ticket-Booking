@@ -101,8 +101,8 @@ describe('EventHub authentication pages and navigation', () => {
           {
             user: {
               id: 2,
-              name: 'Merina',
-              email: 'merina@myvenue.in',
+              name: 'Guest',
+              email: 'guest@example.com',
               role: 'user',
             },
           },
@@ -111,8 +111,8 @@ describe('EventHub authentication pages and navigation', () => {
       );
 
       renderAt('/register');
-      await user.type(screen.getByLabelText(/full name/i), 'Merina');
-      await user.type(screen.getByLabelText(/email/i), 'merina@myvenue.in');
+      await user.type(screen.getByLabelText(/full name/i), 'Guest');
+      await user.type(screen.getByLabelText(/email/i), 'guest@example.com');
       await user.type(screen.getByLabelText(/password/i), 'Password123');
       await user.click(screen.getByRole('button', { name: /create account/i }));
 

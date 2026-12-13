@@ -56,12 +56,7 @@ Keep that folder private. Do not commit it.
 
 `backend/.env` is gitignored and is not tracked. A search of every commit for `npg_` tokens, compact `eyJ` JWTs, `gho_` GitHub tokens, and `postgresql://neondb_owner:` URLs found no matches.
 
-A personal address at `myvenue.in` remains in the current tree and in git history:
-
-- `frontend/src/test/auth.test.tsx`
-- `frontend/src/test/emailDomainSuggestion.test.ts`
-
-Those lines are a custom-domain fixture, not a database password. History was not rewritten. `pmail.com` was not found in application source.
+The custom-domain fixture in `frontend/src/test/auth.test.tsx` and `frontend/src/test/emailDomainSuggestion.test.ts` is now `guest@example.com`. Older commits still contain a personal `myvenue.in` address. History was not rewritten. `pmail.com` was not found in application source.
 
 ## Co-author attribution
 

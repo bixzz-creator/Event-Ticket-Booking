@@ -15,7 +15,7 @@ describe('common email domain typo suggestions', () => {
   });
 
   it('does not suggest a correction for legitimate custom domains or correct providers', () => {
-    expect(suggestEmailDomain('merina@myvenue.in')).toBeNull();
+    expect(suggestEmailDomain('guest@example.com')).toBeNull();
     expect(suggestEmailDomain('merina@eventhub.local')).toBeNull();
     expect(suggestEmailDomain('merina@gmail.com')).toBeNull();
     expect(suggestEmailDomain('merina@company.co.uk')).toBeNull();
