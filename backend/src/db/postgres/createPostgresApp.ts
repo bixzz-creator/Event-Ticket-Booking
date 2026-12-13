@@ -19,6 +19,16 @@ import {
   listSearchSuggestions,
 } from './discoveryRepository';
 import {
+  addSearchHistory,
+  addToWishlist,
+  clearSearchHistory,
+  listRecentlyViewed,
+  listSearchHistory,
+  listWishlist,
+  recordRecentlyViewed,
+  removeFromWishlist,
+} from './userActivityRepository';
+import {
   addEventSeats,
   createEvent,
   deleteEvent,
@@ -806,6 +816,138 @@ export function createPostgresApp(pool?: Pool): Express {
       } catch {
         res.status(500).json({ error: 'Failed to cancel booking' });
       }
+    })
+  );
+
+  app.get(
+    '/api/me/wishlist',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const items = await listWishlist(activePool, req.user.id);
+      res.status(200).json({ items });
+    })
+  );
+
+  app.post(
+    '/api/me/wishlist',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const rawEventId = (req.body as { eventId?: unknown })?.eventId;
+      if (typeof rawEventId !== 'number' || !Number.isInteger(rawEventId) || rawEventId <= 0) {
+        res.status(400).json({ error: 'eventId must be a positive integer' });
+        return;
+      }
+      const added = await addToWishlist(activePool, req.user.id, rawEventId);
+      if (!added) {
+        res.status(404).json({ error: 'Event not found' });
+        return;
+      }
+      res.status(201).json({ eventId: rawEventId });
+    })
+  );
+
+  app.delete(
+    '/api/me/wishlist/:eventId',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.eventId);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      await removeFromWishlist(activePool, req.user.id, eventId);
+      res.status(200).json({ eventId, removed: true });
+    })
+  );
+
+  app.get(
+    '/api/me/recently-viewed',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const items = await listRecentlyViewed(activePool, req.user.id);
+      res.status(200).json({ items });
+    })
+  );
+
+  app.post(
+    '/api/me/recently-viewed',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const rawEventId = (req.body as { eventId?: unknown })?.eventId;
+      if (typeof rawEventId !== 'number' || !Number.isInteger(rawEventId) || rawEventId <= 0) {
+        res.status(400).json({ error: 'eventId must be a positive integer' });
+        return;
+      }
+      const recorded = await recordRecentlyViewed(activePool, req.user.id, rawEventId);
+      if (!recorded) {
+        res.status(404).json({ error: 'Event not found' });
+        return;
+      }
+      res.status(200).json({ eventId: rawEventId });
+    })
+  );
+
+  app.get(
+    '/api/me/search-history',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const items = await listSearchHistory(activePool, req.user.id);
+      res.status(200).json({ items });
+    })
+  );
+
+  app.post(
+    '/api/me/search-history',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const query = (req.body as { query?: unknown })?.query;
+      if (typeof query !== 'string' || !query.trim()) {
+        res.status(400).json({ error: 'query is required' });
+        return;
+      }
+      const item = await addSearchHistory(activePool, req.user.id, query);
+      res.status(201).json({ item });
+    })
+  );
+
+  app.delete(
+    '/api/me/search-history',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const cleared = await clearSearchHistory(activePool, req.user.id);
+      res.status(200).json({ cleared });
     })
   );
 
