@@ -2,6 +2,7 @@ import cors from 'cors';
 import express, { Request, Response } from 'express';
 import authRoutes from './routes/authRoutes';
 import bookingRoutes from './routes/bookingRoutes';
+import discoveryRoutes from './routes/discoveryRoutes';
 import eventRoutes from './routes/eventRoutes';
 
 function createCorsMiddleware() {
@@ -39,6 +40,7 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRoutes);
+  app.use('/api/discovery', discoveryRoutes);
   app.use('/api/events', eventRoutes);
   app.use('/api/bookings', bookingRoutes);
 

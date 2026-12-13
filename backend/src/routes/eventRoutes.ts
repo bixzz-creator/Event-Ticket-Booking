@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { bookEventHandler } from '../controllers/bookingController';
+import { browseEventsHandler } from '../controllers/discoveryController';
 import {
   addEventSeatsHandler,
   createEventHandler,
@@ -13,6 +14,7 @@ import { authenticate, requireAdmin } from '../middleware/authMiddleware';
 const router = Router();
 
 router.get('/search', authenticate, searchEventsHandler);
+router.get('/browse', authenticate, browseEventsHandler);
 router.get('/', authenticate, listEvents);
 router.post('/', authenticate, requireAdmin, createEventHandler);
 router.post('/:id/add-seats', authenticate, requireAdmin, addEventSeatsHandler);

@@ -13,6 +13,12 @@ import {
   listBookingsByUserId,
 } from './bookingRepository';
 import {
+  browseEvents,
+  getDiscoveryFeeds,
+  listDiscoveryCities,
+  listSearchSuggestions,
+} from './discoveryRepository';
+import {
   addEventSeats,
   createEvent,
   deleteEvent,
@@ -24,6 +30,7 @@ import {
   searchUpcomingEvents,
   updateEvent,
 } from './eventRepository';
+import type { BrowseFilters, DiscoverySort } from '../../services/discoveryShared';
 import { isForeignKeyConstraintError, isUniqueConstraintError } from './pgErrors';
 import {
   assertPostgresApiMode,
@@ -429,6 +436,58 @@ export function createPostgresApp(pool?: Pool): Express {
     })
   );
 
+  const validDiscoverySorts = new Set<DiscoverySort>([
+    'price_asc',
+    'price_desc',
+    'date_asc',
+    'date_desc',
+    'popularity',
+  ]);
+
+  function parseOptionalNumber(value: unknown): number | undefined {
+    if (value === undefined || value === null || value === '') {
+      return undefined;
+    }
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+
+  app.get(
+    '/api/discovery/feeds',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const feeds = await getDiscoveryFeeds(activePool, req.user.id, new Date().toISOString());
+      res.status(200).json(feeds);
+    })
+  );
+
+  app.get(
+    '/api/discovery/cities',
+    authenticate,
+    asyncHandler(async (_req, res) => {
+      const cities = await listDiscoveryCities(activePool, new Date().toISOString());
+      res.status(200).json({ cities });
+    })
+  );
+
+  app.get(
+    '/api/discovery/suggestions',
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const suggestions = await listSearchSuggestions(
+        activePool,
+        new Date().toISOString(),
+        q
+      );
+      res.status(200).json({ suggestions });
+    })
+  );
+
   app.get(
     '/api/events/search',
     authenticate,
@@ -449,6 +508,33 @@ export function createPostgresApp(pool?: Pool): Express {
       } catch {
         res.status(500).json({ error: 'Failed to search events' });
       }
+    })
+  );
+
+  app.get(
+    '/api/events/browse',
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const sortRaw = typeof req.query.sort === 'string' ? req.query.sort : 'date_asc';
+      if (!validDiscoverySorts.has(sortRaw as DiscoverySort)) {
+        res.status(400).json({ error: 'Invalid sort option' });
+        return;
+      }
+
+      const filters: BrowseFilters = {
+        city: typeof req.query.city === 'string' ? req.query.city : undefined,
+        category: typeof req.query.category === 'string' ? req.query.category : undefined,
+        q: typeof req.query.q === 'string' ? req.query.q : undefined,
+        minPrice: parseOptionalNumber(req.query.minPrice),
+        maxPrice: parseOptionalNumber(req.query.maxPrice),
+        freeOnly: req.query.freeOnly === 'true' || req.query.freeOnly === '1',
+        sort: sortRaw as DiscoverySort,
+        page: parseOptionalNumber(req.query.page),
+        pageSize: parseOptionalNumber(req.query.pageSize),
+      };
+
+      const result = await browseEvents(activePool, new Date().toISOString(), filters);
+      res.status(200).json(result);
     })
   );
 
