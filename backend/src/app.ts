@@ -6,6 +6,7 @@ import checkoutRoutes from './routes/checkoutRoutes';
 import discoveryRoutes from './routes/discoveryRoutes';
 import eventRoutes from './routes/eventRoutes';
 import meRoutes from './routes/meRoutes';
+import ticketRoutes from './routes/ticketRoutes';
 
 function createCorsMiddleware() {
   const raw = process.env.CORS_ORIGIN?.trim();
@@ -46,6 +47,8 @@ export function createApp() {
   app.use('/api/events', eventRoutes);
   app.use('/api/bookings', bookingRoutes);
   app.use('/api/checkout', checkoutRoutes);
+  app.use('/api/tickets', ticketRoutes);
+  app.use('/api/admin/tickets', ticketRoutes);
   app.use('/api/me', meRoutes);
 
   return app;

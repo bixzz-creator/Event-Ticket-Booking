@@ -2,6 +2,7 @@ import { calculateBookingTotal, toMoneyNumber } from './money';
 import { hasEventStarted } from './time';
 import type { PostgresExecutor } from './types';
 import { withTransaction } from './types';
+import { cancelTicketsForBooking, issueTicketsForBooking } from './ticketRepository';
 
 export type BookingStatus = 'confirmed' | 'cancelled';
 
@@ -158,9 +159,20 @@ export async function createBookingAtomic(
       [input.userId, input.eventId, input.ticketCount, totalPrice, input.nowUtcIso]
     );
 
+    const booking = mapBooking(insertResult.rows[0]);
+    const unitPrice = toMoneyNumber(event.ticket_price);
+    await issueTicketsForBooking(client, {
+      bookingId: booking.id,
+      nowUtcIso: input.nowUtcIso,
+      lines: Array.from({ length: input.ticketCount }, () => ({
+        seatLabel: null,
+        unitPrice,
+      })),
+    });
+
     return {
       ok: true,
-      booking: mapBooking(insertResult.rows[0]),
+      booking,
     };
   });
 }
@@ -276,6 +288,8 @@ export async function cancelBookingAtomic(
        WHERE id = $2`,
       [row.ticket_count, eventId]
     );
+
+    await cancelTicketsForBooking(client, input.bookingId);
 
     return {
       ok: true,

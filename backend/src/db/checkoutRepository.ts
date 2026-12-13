@@ -1,5 +1,6 @@
 import { getDatabase } from './database';
 import { releaseExpiredHolds } from './seatingRepository';
+import { issueTicketsForBooking } from './ticketRepository';
 import {
   createTransactionRef,
   DEMO_CHECKOUT_NOTICE,
@@ -481,6 +482,15 @@ export function processDemoCheckout(input: {
         input.nowUtcIso,
         input.nowUtcIso
       );
+
+    issueTicketsForBooking(db, {
+      bookingId,
+      nowUtcIso: input.nowUtcIso,
+      lines: preview.seats.map((seat) => ({
+        seatLabel: seat.label,
+        unitPrice: seat.unitPrice,
+      })),
+    });
 
     return {
       ok: true,

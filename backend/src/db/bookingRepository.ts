@@ -1,4 +1,5 @@
 import { getDatabase } from './database';
+import { cancelTicketsForBooking, issueTicketsForBooking } from './ticketRepository';
 
 export type BookingStatus = 'confirmed' | 'cancelled';
 
@@ -105,10 +106,21 @@ export function createBookingAtomic(input: {
       )
       .run(input.userId, input.eventId, input.ticketCount, totalPrice, input.nowUtcIso);
 
+    const bookingId = Number(insertResult.lastInsertRowid);
+    const unitPrice = Number(event.ticket_price);
+    issueTicketsForBooking(db, {
+      bookingId,
+      nowUtcIso: input.nowUtcIso,
+      lines: Array.from({ length: input.ticketCount }, () => ({
+        seatLabel: null,
+        unitPrice,
+      })),
+    });
+
     return {
       ok: true,
       booking: {
-        id: Number(insertResult.lastInsertRowid),
+        id: bookingId,
         userId: input.userId,
         eventId: input.eventId,
         ticketCount: input.ticketCount,
@@ -240,6 +252,8 @@ export function cancelBookingAtomic(input: {
        SET available_seats = available_seats + ?
        WHERE id = ?`
     ).run(row.ticket_count, row.event_id);
+
+    cancelTicketsForBooking(db, input.bookingId);
 
     return {
       ok: true,

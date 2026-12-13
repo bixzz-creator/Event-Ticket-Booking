@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { listMyPaymentsHandler } from '../controllers/ticketController';
 import {
   addRecentlyViewedHandler,
   addSearchHistoryHandler,
@@ -14,6 +15,8 @@ import { authenticate } from '../middleware/authMiddleware';
 const router = Router();
 
 router.use(authenticate);
+
+router.get('/payments', listMyPaymentsHandler);
 
 router.get('/wishlist', getWishlistHandler);
 router.post('/wishlist', addWishlistHandler);

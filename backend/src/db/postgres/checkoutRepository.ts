@@ -7,6 +7,7 @@ import {
 import type { CheckoutPreview, CheckoutSeatLine, PayResult, PreviewResult } from '../checkoutRepository';
 import { toMoneyNumber } from './money';
 import { releaseExpiredHolds, toIsoString } from './seatingRepository';
+import { issueTicketsForBooking } from './ticketRepository';
 import type { PostgresExecutor } from './types';
 import { withTransaction } from './types';
 
@@ -482,6 +483,15 @@ export async function processDemoCheckout(
           input.nowUtcIso,
         ]
       );
+
+      await issueTicketsForBooking(client, {
+        bookingId,
+        nowUtcIso: input.nowUtcIso,
+        lines: preview.seats.map((seat) => ({
+          seatLabel: seat.label,
+          unitPrice: seat.unitPrice,
+        })),
+      });
 
       return {
         ok: true,
