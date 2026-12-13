@@ -218,6 +218,61 @@ describe('PostgreSQL Phase 2/3 checkout parity (promo, idempotency, free, cancel
     expect(promoAfterReplay.rows[0].redemption_count).toBe(1);
   });
 
+  it('does not create bookings for failed or cancelled demo payments', async () => {
+    const { app, pool, user, eventId, holdId } = await setupReservedHoldWithPromo();
+
+    const failRes = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId,
+        holdId,
+        method: 'card',
+        demoAccountId: 'card-fail',
+        idempotencyKey: 'pg-parity-idem-fail-001',
+      });
+    expect(failRes.status).toBe(402);
+    expect(failRes.body.payment.status).toBe('failed');
+    expect(failRes.body.booking).toBeUndefined();
+
+    const cancelPayRes = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId,
+        holdId,
+        method: 'wallet',
+        demoAccountId: 'wallet-cancel',
+        idempotencyKey: 'pg-parity-idem-pay-cancel-001',
+      });
+    expect(cancelPayRes.status).toBe(409);
+    expect(cancelPayRes.body.payment.status).toBe('cancelled');
+    expect(cancelPayRes.body.booking).toBeUndefined();
+
+    const bookings = await pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM bookings WHERE event_id = $1`,
+      [eventId]
+    );
+    expect(Number(bookings.rows[0].count)).toBe(0);
+
+    const held = await pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM seats WHERE event_id = $1 AND status = 'held'`,
+      [eventId]
+    );
+    expect(Number(held.rows[0].count)).toBe(2);
+  });
+
+  it('rejects invalid promo codes on preview', async () => {
+    const { app, user, eventId, holdId } = await setupReservedHoldWithPromo();
+
+    const previewRes = await request(app)
+      .post('/api/checkout/preview')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ eventId, holdId, promoCode: 'NOT-A-REAL-CODE' });
+    expect(previewRes.status).toBe(400);
+    expect(previewRes.body.error).toMatch(/invalid|expired promo/i);
+  });
+
   it('supports free checkout without collecting payment credentials', async () => {
     const pool = getTestPool();
     const app = createPostgresApp(pool);
