@@ -107,6 +107,9 @@ export function Navbar() {
                 <NavLink to="/bookings" className={navLinkClass}>
                   My Bookings
                 </NavLink>
+                <NavLink to="/account" className={navLinkClass}>
+                  Account
+                </NavLink>
                 {isAdmin && (
                   <NavLink to="/admin" className={navLinkClass}>
                     Admin
@@ -257,6 +260,9 @@ export function Navbar() {
                   </NavLink>
                   <NavLink to="/bookings" className={mobileNavLinkClass}>
                     My Bookings
+                  </NavLink>
+                  <NavLink to="/account" className={mobileNavLinkClass}>
+                    Account
                   </NavLink>
                   {isAdmin && (
                     <NavLink to="/admin" className={mobileNavLinkClass}>

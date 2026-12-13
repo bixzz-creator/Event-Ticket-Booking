@@ -13,6 +13,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isAdmin: boolean;
   login: (token: string, user: AuthUser) => void;
+  updateUser: (user: AuthUser) => void;
   logout: () => void;
 }
 
@@ -78,6 +79,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuth({ token, user });
   }, []);
 
+  const updateUser = useCallback((user: AuthUser) => {
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+    setAuth((current) => ({ ...current, user }));
+  }, []);
+
   const logout = useCallback(() => {
     clearStoredAuth();
     setAuth({ token: null, user: null });
@@ -100,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: Boolean(auth.token && auth.user),
         isAdmin: auth.user?.role === 'admin',
         login,
+        updateUser,
         logout,
       }}
     >

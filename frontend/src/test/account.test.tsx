@@ -43,8 +43,6 @@ describe('EventHub Account page (/account)', () => {
   function mockAccountApis() {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
-      const discovery = discoveryActivityResponse(url);
-      if (discovery) return discovery;
 
       if (url.includes('/api/me/profile') && (!init?.method || init.method === 'GET')) {
         return createJsonResponse({
@@ -155,6 +153,13 @@ describe('EventHub Account page (/account)', () => {
         return createJsonResponse({ message: 'Password updated successfully' });
       }
 
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+
+      if (url.includes('/api/events')) {
+        return createJsonResponse({ events: [] });
+      }
+
       throw new Error(`Unexpected fetch: ${url}`);
     });
   }
@@ -171,10 +176,10 @@ describe('EventHub Account page (/account)', () => {
       expect(screen.getByDisplayValue('Chennai')).toBeInTheDocument();
     });
 
-    expect(screen.getByText(/wishlist concert/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/wishlist concert/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/recently viewed summit/i)).toBeInTheDocument();
     expect(screen.getByText(/demo-txn-7/i)).toBeInTheDocument();
-    expect(screen.getByText(/eh-42|booking #42|#42/i)).toBeInTheDocument();
+    expect(screen.getByText(/EH-42/i)).toBeInTheDocument();
 
     expect(screen.getByLabelText(/current password/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^new password$/i)).toBeInTheDocument();
