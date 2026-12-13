@@ -46,6 +46,14 @@ export function Footer() {
               </li>
               <li>
                 <Link
+                  to="/support"
+                  className="text-[#F7F3EC]/75 transition-colors hover:text-[#FFFCF7] focus:outline-none focus-visible:underline"
+                >
+                  Help &amp; Support
+                </Link>
+              </li>
+              <li>
+                <Link
                   to="/login"
                   className="text-[#F7F3EC]/75 transition-colors hover:text-[#FFFCF7] focus:outline-none focus-visible:underline"
                 >

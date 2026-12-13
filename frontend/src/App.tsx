@@ -15,6 +15,7 @@ import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { SeatSelectionPage } from './pages/SeatSelectionPage';
+import { SupportPage } from './pages/SupportPage';
 
 function AppLayout() {
   const location = useLocation();
@@ -80,6 +81,14 @@ function AppLayout() {
             element={
               <ProtectedRoute>
                 <AccountPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/support"
+            element={
+              <ProtectedRoute>
+                <SupportPage />
               </ProtectedRoute>
             }
           />

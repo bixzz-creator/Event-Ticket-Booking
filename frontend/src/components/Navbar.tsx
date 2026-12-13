@@ -10,6 +10,7 @@ import {
 } from '../utils/celebrationSound';
 import { BrandLogo } from './BrandLogo';
 import { Button } from './Button';
+import { NotificationBell } from './NotificationBell';
 
 export function Navbar() {
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
@@ -110,6 +111,9 @@ export function Navbar() {
                 <NavLink to="/account" className={navLinkClass}>
                   Account
                 </NavLink>
+                <NavLink to="/support" className={navLinkClass}>
+                  Support
+                </NavLink>
                 {isAdmin && (
                   <NavLink to="/admin" className={navLinkClass}>
                     Admin
@@ -139,6 +143,8 @@ export function Navbar() {
                       </span>
                     )}
                   </span>
+
+                  <NotificationBell immersive={isImmersiveRoute} />
 
                   <Button
                     variant={isImmersiveRoute ? 'on-dark' : 'secondary'}
@@ -263,6 +269,9 @@ export function Navbar() {
                   </NavLink>
                   <NavLink to="/account" className={mobileNavLinkClass}>
                     Account
+                  </NavLink>
+                  <NavLink to="/support" className={mobileNavLinkClass}>
+                    Support
                   </NavLink>
                   {isAdmin && (
                     <NavLink to="/admin" className={mobileNavLinkClass}>

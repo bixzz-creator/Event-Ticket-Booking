@@ -9,6 +9,8 @@ export function isDiscoveryOrActivityUrl(url: string): boolean {
   return (
     url.includes('/api/discovery/') ||
     url.includes('/api/me/') ||
+    url.includes('/api/notifications') ||
+    url.includes('/api/support/') ||
     url.includes('/api/events/browse') ||
     (url.includes('/api/events/') && url.includes('/seats')) ||
     (url.includes('/api/events/') && url.includes('/categories')) ||
@@ -19,6 +21,30 @@ export function isDiscoveryOrActivityUrl(url: string): boolean {
 export function discoveryActivityResponse(url: string): Response | null {
   if (!isDiscoveryOrActivityUrl(url)) {
     return null;
+  }
+
+  if (url.includes('/api/notifications/unread-count')) {
+    return createJsonResponse({ unreadCount: 0 });
+  }
+
+  if (url.includes('/api/notifications')) {
+    return createJsonResponse({ notifications: [], updatedCount: 0, logs: [], notice: 'simulated' });
+  }
+
+  if (url.includes('/api/support/faqs')) {
+    return createJsonResponse({ faqs: [] });
+  }
+
+  if (url.includes('/api/support/tickets')) {
+    return createJsonResponse({ tickets: [] });
+  }
+
+  if (url.includes('/api/support/chatbot')) {
+    return createJsonResponse({
+      reply: 'Demo chatbot fallback',
+      matchedRule: 'fallback',
+      notice: 'EventHub demo chatbot',
+    });
   }
 
   if (url.includes('/api/discovery/feeds')) {
