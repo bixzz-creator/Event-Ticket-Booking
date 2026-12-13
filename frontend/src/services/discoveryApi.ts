@@ -5,7 +5,8 @@ import {
   DiscoveryFeeds,
   SearchHistoryItem,
 } from '../types/discovery';
-import { apiRequest } from './api';
+import { EventDetailsResponse } from '../types/eventDetails';
+import { apiRequest, getStoredToken, resolveApiUrl } from './api';
 
 export function getDiscoveryFeedsApi(): Promise<DiscoveryFeeds> {
   return apiRequest<DiscoveryFeeds>('/api/discovery/feeds', {
@@ -96,4 +97,30 @@ export function clearSearchHistoryApi(): Promise<{ cleared: number }> {
     method: 'DELETE',
     auth: true,
   });
+}
+
+export function getEventDetailsApi(eventId: number): Promise<EventDetailsResponse> {
+  return apiRequest<EventDetailsResponse>(`/api/events/${eventId}`, {
+    method: 'GET',
+    auth: true,
+  });
+}
+
+export async function downloadEventCalendarApi(eventId: number): Promise<Blob> {
+  const headers: Record<string, string> = {};
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(resolveApiUrl(`/api/events/${eventId}/calendar.ics`), {
+    method: 'GET',
+    headers,
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to download calendar file');
+  }
+
+  return response.blob();
 }

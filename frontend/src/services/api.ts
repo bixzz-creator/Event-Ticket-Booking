@@ -6,7 +6,7 @@ export const USER_STORAGE_KEY = 'eventhub_user';
 /** Production: set VITE_API_BASE_URL to the Render API origin (no trailing slash). */
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 
-function resolveApiUrl(path: string): string {
+export function resolveApiUrl(path: string): string {
   if (path.startsWith('http://') || path.startsWith('https://')) {
     return path;
   }

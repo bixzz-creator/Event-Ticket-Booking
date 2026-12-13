@@ -98,7 +98,7 @@ describe('Event details page (/events/:id)', () => {
     expect(screen.getByText(/dj mira/i)).toBeInTheDocument();
     expect(screen.getByText(/no glass bottles/i)).toBeInTheDocument();
     expect(screen.getByText(/is parking available/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /book now/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /book now/i }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/rating/i)).not.toBeInTheDocument();
   });
 

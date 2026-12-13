@@ -19,6 +19,10 @@ import {
   listSearchSuggestions,
 } from './discoveryRepository';
 import {
+  getEventCalendarIcs,
+  getEventDetailsPayload,
+} from './eventDetailsRepository';
+import {
   addSearchHistory,
   addToWishlist,
   clearSearchHistory,
@@ -558,6 +562,56 @@ export function createPostgresApp(pool?: Pool): Express {
       } catch {
         res.status(500).json({ error: 'Failed to load events' });
       }
+    })
+  );
+
+  app.get(
+    '/api/events/:id/calendar.ics',
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      const ics = await getEventCalendarIcs(activePool, eventId);
+      if (!ics) {
+        res.status(404).json({ error: 'Event not found' });
+        return;
+      }
+      res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="eventhub-event-${eventId}.ics"`
+      );
+      res.status(200).send(ics);
+    })
+  );
+
+  app.get(
+    '/api/events/:id',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      const payload = await getEventDetailsPayload(
+        activePool,
+        eventId,
+        req.user.id,
+        new Date().toISOString()
+      );
+      if (!payload) {
+        res.status(404).json({ error: 'Event not found' });
+        return;
+      }
+      res.status(200).json(payload);
     })
   );
 
