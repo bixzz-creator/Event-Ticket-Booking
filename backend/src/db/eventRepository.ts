@@ -153,10 +153,7 @@ export function createEvent(input: EventInput): EventRecord {
       input.availableSeats
     );
 
-  return {
-    id: Number(result.lastInsertRowid),
-    ...input,
-  };
+  return findEventById(Number(result.lastInsertRowid)) as EventRecord;
 }
 
 export function updateEvent(id: number, input: EventInput): EventRecord | undefined {
@@ -182,10 +179,7 @@ export function updateEvent(id: number, input: EventInput): EventRecord | undefi
     return undefined;
   }
 
-  return {
-    id,
-    ...input,
-  };
+  return findEventById(id);
 }
 
 export function deleteEvent(id: number): boolean {
