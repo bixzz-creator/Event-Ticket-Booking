@@ -1,6 +1,6 @@
 import { formatInr } from './currency';
 import { formatEventDate } from './dateFormat';
-import { getEventMedia } from './eventMedia';
+import { resolveEventImage } from './eventMedia';
 
 /**
  * Public booking souvenir metadata for display / download / share.
@@ -16,6 +16,7 @@ export interface ShareableTicketData {
   bookingReference?: string;
   status?: 'confirmed' | 'cancelled' | string;
   totalPrice?: number;
+  coverImageUrl?: string | null;
 }
 
 export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported' | 'error';
@@ -41,6 +42,7 @@ export function createShareableTicketData(input: {
   bookingId: number;
   status: string;
   totalPrice: number;
+  coverImageUrl?: string | null;
 }): ShareableTicketData {
   return {
     eventName: input.eventName,
@@ -51,6 +53,7 @@ export function createShareableTicketData(input: {
     bookingReference: buildBookingReference(input.bookingId),
     status: input.status,
     totalPrice: input.totalPrice,
+    coverImageUrl: input.coverImageUrl ?? null,
   };
 }
 
@@ -235,8 +238,8 @@ export async function renderTicketSouvenirToCanvas(
       return null;
     }
 
-    const media = getEventMedia(data.category);
-    const photoUrl = options?.imageUrl ?? media.imageUrl;
+    const media = resolveEventImage(data.category, data.coverImageUrl);
+    const photoUrl = options?.imageUrl ?? media.src;
     const frameX = 36;
     const frameY = 36;
     const frameW = width - 72;

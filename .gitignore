@@ -19,8 +19,16 @@ build/
 *.sqlite3
 backend/data/
 
-# Test coverage
+# Test coverage and generated tool caches
 coverage/
+.vite/
+.vitest/
+*.tsbuildinfo
+
+# Postgres test runner mutex (eventhub_test)
+backend/tests/postgres/.pg-test.lock
+backend/tmp-pg*.ts
+backend/tmp-pg*.txt
 
 # Logs
 logs/

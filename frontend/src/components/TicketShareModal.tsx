@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { formatInr } from '../utils/currency';
 import { formatEventDate } from '../utils/dateFormat';
-import { getEventMedia } from '../utils/eventMedia';
+import { resolveEventImage } from '../utils/eventMedia';
 import {
   buildWhatsAppShareUrl,
   copyTicketDetails,
@@ -46,7 +46,7 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const media = getEventMedia(ticketData.category);
+  const media = resolveEventImage(ticketData.category, ticketData.coverImageUrl);
   const whatsappUrl = buildWhatsAppShareUrl(ticketData);
   const seatLabel = `${ticketData.ticketCount} ${ticketData.ticketCount === 1 ? 'ticket' : 'tickets'} reserved`;
 
@@ -54,7 +54,7 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
     let active = true;
     setIsGenerating(true);
 
-    renderTicketSouvenirToCanvas(ticketData, { imageUrl: media.imageUrl })
+    renderTicketSouvenirToCanvas(ticketData, { imageUrl: media.src })
       .then((url) => {
         if (active) {
           setPngDataUrl(url);
@@ -75,7 +75,7 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
     return () => {
       active = false;
     };
-  }, [ticketData, media.imageUrl]);
+  }, [ticketData, media.src]);
 
   async function handleWebShare() {
     setFeedback(null);
@@ -104,7 +104,7 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
     const outcome = await saveLockRef.current.run(async () => {
       let url = pngDataUrl;
       if (!url) {
-        url = await renderTicketSouvenirToCanvas(ticketData, { imageUrl: media.imageUrl });
+        url = await renderTicketSouvenirToCanvas(ticketData, { imageUrl: media.src });
         if (url) {
           setPngDataUrl(url);
         }
@@ -174,7 +174,7 @@ export function TicketShareModal({ ticketData, onClose }: TicketShareModalProps)
         <div className="grid grid-cols-1 sm:grid-cols-[0.95fr_1.35fr]">
           <div className="relative h-40 border-b-[1.5px] border-[#121316] bg-[#121316] sm:h-auto sm:min-h-[220px] sm:border-b-0 sm:border-r-[1.5px]">
             <EventImage
-              src={media.imageUrl}
+              src={media.src}
               alt={ticketData.eventName}
               fallbackGradient={media.fallbackGradient}
               eager

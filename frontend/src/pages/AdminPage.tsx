@@ -4,6 +4,7 @@ import {
   Calendar,
   CheckCircle2,
   Edit3,
+  LayoutGrid,
   Plus,
   PlusCircle,
   RefreshCw,
@@ -14,8 +15,13 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminAddSeatsModal } from '../components/AdminAddSeatsModal';
+import {
+  AdminAnalyticsPanel,
+  AdminOperationsPanel,
+} from '../components/AdminAnalyticsPanels';
 import { AdminDeleteEventModal } from '../components/AdminDeleteEventModal';
 import { AdminEventFormModal } from '../components/AdminEventFormModal';
+import { AdminSeatingModal } from '../components/AdminSeatingModal';
 import { Button } from '../components/Button';
 import { DisplayHeading } from '../components/DisplayHeading';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -30,7 +36,10 @@ type ActiveModal =
   | { type: 'edit'; event: EventItem }
   | { type: 'delete'; event: EventItem }
   | { type: 'addSeats'; event: EventItem }
+  | { type: 'seating'; event: EventItem }
   | null;
+
+type AdminTab = 'events' | 'analytics' | 'operations';
 
 export function AdminPage() {
   const prefersReducedMotion = useReducedMotion();
@@ -42,6 +51,7 @@ export function AdminPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [successNotice, setSuccessNotice] = useState('');
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [activeTab, setActiveTab] = useState<AdminTab>('events');
 
   const fetchEvents = useCallback(async (options?: { silent?: boolean }) => {
     const currentRequestId = ++requestIdRef.current;
@@ -110,19 +120,53 @@ export function AdminPage() {
               Admin
             </DisplayHeading>
             <p className="mt-2.5 text-sm text-[#555861]">
-              Create, update, remove, and manage seat availability for upcoming events.
+              Create events, inspect live analytics, moderate reviews, and verify tickets.
             </p>
           </div>
 
-          <Button
-            variant="primary"
-            onClick={() => setActiveModal({ type: 'create' })}
-            className="w-full shrink-0 sm:w-auto"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Create Event
-          </Button>
+          {activeTab === 'events' && (
+            <Button
+              variant="primary"
+              onClick={() => setActiveModal({ type: 'create' })}
+              className="w-full shrink-0 sm:w-auto"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Create Event
+            </Button>
+          )}
         </motion.header>
+
+        <div
+          role="tablist"
+          aria-label="Admin dashboard sections"
+          className="flex flex-wrap gap-2 border-b-[1.5px] border-[#121316]/15 pb-3"
+        >
+          {(
+            [
+              { id: 'events', label: 'Events' },
+              { id: 'analytics', label: 'Analytics' },
+              { id: 'operations', label: 'Operations' },
+            ] as const
+          ).map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-10 rounded-[5px] px-4 text-sm font-semibold transition-colors ${
+                  selected
+                    ? 'bg-[#0D5C63] text-[#FFFCF7]'
+                    : 'border border-[#121316]/20 bg-[#F7F3EC] text-[#121316] hover:bg-[#EFEAE0]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
         {/* Animated Success Notification */}
         <AnimatePresence>
@@ -151,6 +195,11 @@ export function AdminPage() {
           )}
         </AnimatePresence>
 
+        {activeTab === 'analytics' && <AdminAnalyticsPanel />}
+        {activeTab === 'operations' && <AdminOperationsPanel />}
+
+        {activeTab === 'events' && (
+          <>
         {/* Summary KPI Cards */}
         <section
           aria-label="Upcoming event metrics"
@@ -370,6 +419,15 @@ export function AdminPage() {
                             <Button
                               variant="secondary"
                               size="sm"
+                              onClick={() => setActiveModal({ type: 'seating', event })}
+                            >
+                              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                              Seating
+                            </Button>
+
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => setActiveModal({ type: 'edit', event })}
                             >
                               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -444,7 +502,7 @@ export function AdminPage() {
                       </div>
                     </dl>
 
-                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
                       <Button
                         variant="primary"
                         onClick={() => setActiveModal({ type: 'addSeats', event })}
@@ -452,6 +510,15 @@ export function AdminPage() {
                       >
                         <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
                         Add Seats
+                      </Button>
+
+                      <Button
+                        variant="secondary"
+                        onClick={() => setActiveModal({ type: 'seating', event })}
+                        className="h-11 w-full px-3 text-xs"
+                      >
+                        <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                        Seating
                       </Button>
 
                       <Button
@@ -478,6 +545,8 @@ export function AdminPage() {
             </div>
           )}
         </section>
+          </>
+        )}
       </div>
 
       {activeModal?.type === 'create' && (
@@ -507,6 +576,14 @@ export function AdminPage() {
 
       {activeModal?.type === 'addSeats' && (
         <AdminAddSeatsModal
+          event={activeModal.event}
+          onClose={() => setActiveModal(null)}
+          onSuccess={handleMutationSuccess}
+        />
+      )}
+
+      {activeModal?.type === 'seating' && (
+        <AdminSeatingModal
           event={activeModal.event}
           onClose={() => setActiveModal(null)}
           onSuccess={handleMutationSuccess}

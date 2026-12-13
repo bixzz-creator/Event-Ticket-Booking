@@ -9,6 +9,8 @@ export interface EventRecord {
   eventDateTime: string;
   ticketPrice: number;
   availableSeats: number;
+  seatingMode: 'ga' | 'reserved';
+  coverImageUrl: string | null;
 }
 
 export interface EventInput {
@@ -40,10 +42,12 @@ interface EventDbRow {
   event_date_time: string;
   ticket_price: number;
   available_seats: number;
+  seating_mode?: string;
+  cover_image_url?: string | null;
 }
 
 const EVENT_COLUMNS =
-  'id, event_code, name, venue, category, event_date_time, ticket_price, available_seats';
+  'id, event_code, name, venue, category, event_date_time, ticket_price, available_seats, seating_mode, cover_image_url';
 
 function mapEventRow(row: EventDbRow): EventRecord {
   return {
@@ -55,6 +59,8 @@ function mapEventRow(row: EventDbRow): EventRecord {
     eventDateTime: row.event_date_time,
     ticketPrice: row.ticket_price,
     availableSeats: row.available_seats,
+    seatingMode: row.seating_mode === 'reserved' ? 'reserved' : 'ga',
+    coverImageUrl: row.cover_image_url?.trim() || null,
   };
 }
 
@@ -150,10 +156,7 @@ export function createEvent(input: EventInput): EventRecord {
       input.availableSeats
     );
 
-  return {
-    id: Number(result.lastInsertRowid),
-    ...input,
-  };
+  return findEventById(Number(result.lastInsertRowid)) as EventRecord;
 }
 
 export function updateEvent(id: number, input: EventInput): EventRecord | undefined {
@@ -179,10 +182,7 @@ export function updateEvent(id: number, input: EventInput): EventRecord | undefi
     return undefined;
   }
 
-  return {
-    id,
-    ...input,
-  };
+  return findEventById(id);
 }
 
 export function deleteEvent(id: number): boolean {

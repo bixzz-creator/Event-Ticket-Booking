@@ -3,6 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import { BookingTicketCard } from '../components/BookingTicketCard';
+import {
+  createJsonResponse,
+  installCompatibleFetchMock,
+  nonDiscoveryCalls,
+} from './mockDiscoveryApis';
 
 interface MockBooking {
   id: number;
@@ -17,13 +23,6 @@ interface MockBooking {
   venue: string;
   category: string;
   eventDateTime: string;
-}
-
-function createJsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
 }
 
 function seedAuthenticatedUser() {
@@ -106,14 +105,28 @@ describe('EventHub My Bookings Page (/bookings)', () => {
     );
   }
 
+  function mockBookingResponses(responses: Array<Response | Promise<Response>>) {
+    const queue = [...responses];
+    installCompatibleFetchMock(fetchMock, async (url) => {
+      if (url.includes('/api/bookings')) {
+        const next = queue.shift();
+        if (!next) {
+          throw new Error(`Unexpected bookings fetch: ${url}`);
+        }
+        return next;
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+  }
+
   describe('loading, details, badges, empty and error states', () => {
     it('shows a loading state while fetching user bookings', async () => {
       let resolveFetch!: (value: Response) => void;
-      fetchMock.mockReturnValueOnce(
+      mockBookingResponses([
         new Promise<Response>((resolve) => {
           resolveFetch = resolve;
-        })
-      );
+        }),
+      ]);
 
       renderBookingsPage();
 
@@ -125,7 +138,7 @@ describe('EventHub My Bookings Page (/bookings)', () => {
     });
 
     it('fetches bookings with the JWT header and displays complete ticket and booking details', async () => {
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ bookings: [sampleBookings[0]] }));
+      mockBookingResponses([createJsonResponse({ bookings: [sampleBookings[0]] })]);
 
       renderBookingsPage();
 
@@ -152,9 +165,9 @@ describe('EventHub My Bookings Page (/bookings)', () => {
     });
 
     it('renders confirmed and cancelled bookings with distinct status badges', async () => {
-      fetchMock.mockResolvedValueOnce(
-        createJsonResponse({ bookings: [sampleBookings[0], sampleBookings[1]] })
-      );
+      mockBookingResponses([
+        createJsonResponse({ bookings: [sampleBookings[0], sampleBookings[1]] }),
+      ]);
 
       renderBookingsPage();
 
@@ -167,7 +180,7 @@ describe('EventHub My Bookings Page (/bookings)', () => {
     });
 
     it('shows an empty state when the user has no bookings', async () => {
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ bookings: [] }));
+      mockBookingResponses([createJsonResponse({ bookings: [] })]);
 
       renderBookingsPage();
 
@@ -177,9 +190,9 @@ describe('EventHub My Bookings Page (/bookings)', () => {
     });
 
     it('shows an error alert when fetching bookings fails', async () => {
-      fetchMock.mockResolvedValueOnce(
-        createJsonResponse({ error: 'Failed to load bookings from server' }, 500)
-      );
+      mockBookingResponses([
+        createJsonResponse({ error: 'Failed to load bookings from server' }, 500),
+      ]);
 
       renderBookingsPage();
 
@@ -191,7 +204,7 @@ describe('EventHub My Bookings Page (/bookings)', () => {
 
   describe('cancellation eligibility and confirmation flow', () => {
     it('shows Cancel Booking only for confirmed upcoming bookings and not for cancelled or started events', async () => {
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ bookings: sampleBookings }));
+      mockBookingResponses([createJsonResponse({ bookings: sampleBookings })]);
 
       renderBookingsPage();
 
@@ -214,7 +227,7 @@ describe('EventHub My Bookings Page (/bookings)', () => {
 
     it('opens a confirmation modal when clicking Cancel Booking and closing it does not cancel', async () => {
       const user = userEvent.setup();
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ bookings: sampleBookings }));
+      mockBookingResponses([createJsonResponse({ bookings: sampleBookings })]);
 
       renderBookingsPage();
 
@@ -227,35 +240,32 @@ describe('EventHub My Bookings Page (/bookings)', () => {
       await user.click(within(dialog).getByRole('button', { name: /keep booking|close/i }));
 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(2);
     });
 
     it('sends POST /api/bookings/:id/cancel with JWT token, shows confirmation, and refreshes bookings', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ bookings: sampleBookings }))
-        .mockResolvedValueOnce(
-          createJsonResponse({
-            booking: {
-              id: 501,
-              userId: 1,
-              eventId: 1,
-              ticketCount: 2,
-              totalPrice: 150,
-              bookingDate: '2026-12-01T14:30:00.000Z',
-              status: 'cancelled',
-            },
-          })
-        )
-        .mockResolvedValueOnce(
-          createJsonResponse({
-            bookings: [
-              { ...sampleBookings[0], status: 'cancelled' },
-              sampleBookings[1],
-              sampleBookings[2],
-            ],
-          })
-        );
+      mockBookingResponses([
+        createJsonResponse({ bookings: sampleBookings }),
+        createJsonResponse({
+          booking: {
+            id: 501,
+            userId: 1,
+            eventId: 1,
+            ticketCount: 2,
+            totalPrice: 150,
+            bookingDate: '2026-12-01T14:30:00.000Z',
+            status: 'cancelled',
+          },
+        }),
+        createJsonResponse({
+          bookings: [
+            { ...sampleBookings[0], status: 'cancelled' },
+            sampleBookings[1],
+            sampleBookings[2],
+          ],
+        }),
+      ]);
 
       renderBookingsPage();
 
@@ -290,30 +300,27 @@ describe('EventHub My Bookings Page (/bookings)', () => {
           name: /cancel booking/i,
         })
       ).not.toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledTimes(3);
-      expect(fetchMock.mock.calls[2][0]).toBe('/api/bookings/me');
+      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(5);
+      expect(nonDiscoveryCalls(fetchMock)[3][0]).toBe('/api/bookings/me');
     });
 
     it('prevents duplicate cancellation requests while loading', async () => {
       const user = userEvent.setup();
       let resolveCancel!: (value: Response) => void;
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ bookings: sampleBookings }))
-        .mockReturnValueOnce(
-          new Promise<Response>((resolve) => {
-            resolveCancel = resolve;
-          })
-        )
-        .mockResolvedValueOnce(
-          createJsonResponse({
-            bookings: [
-              { ...sampleBookings[0], status: 'cancelled' },
-              sampleBookings[1],
-              sampleBookings[2],
-            ],
-          })
-        );
+      mockBookingResponses([
+        createJsonResponse({ bookings: sampleBookings }),
+        new Promise<Response>((resolve) => {
+          resolveCancel = resolve;
+        }),
+        createJsonResponse({
+          bookings: [
+            { ...sampleBookings[0], status: 'cancelled' },
+            sampleBookings[1],
+            sampleBookings[2],
+          ],
+        }),
+      ]);
 
       renderBookingsPage();
 
@@ -353,11 +360,10 @@ describe('EventHub My Bookings Page (/bookings)', () => {
 
     it('displays the backend error on failed cancellation without changing booking status locally', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ bookings: sampleBookings }))
-        .mockResolvedValueOnce(
-          createJsonResponse({ error: 'Cannot cancel a booking after the event has started' }, 400)
-        );
+      mockBookingResponses([
+        createJsonResponse({ bookings: sampleBookings }),
+        createJsonResponse({ error: 'Cannot cancel a booking after the event has started' }, 400),
+      ]);
 
       renderBookingsPage();
 
@@ -372,7 +378,70 @@ describe('EventHub My Bookings Page (/bookings)', () => {
       );
 
       expect(screen.getByTestId('booking-status-501')).toHaveTextContent(/confirmed/i);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(3);
     });
+  });
+});
+
+describe('booking amount labels', () => {
+  it('labels demo payments and shows a refund only when one is present', () => {
+    const { rerender } = render(
+      <BookingTicketCard
+        booking={{
+          ...sampleBookings[0],
+          paymentSource: 'demo',
+          coverImageUrl: 'https://images.example.test/cover.jpg',
+          refund: null,
+        }}
+        onRequestCancel={() => undefined}
+      />
+    );
+
+    expect(screen.getByText('Demo Amount Paid')).toBeInTheDocument();
+    expect(screen.queryByTestId('booking-refund')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Neon Skyline Concert' })).toHaveAttribute(
+      'src',
+      'https://images.example.test/cover.jpg'
+    );
+
+    rerender(
+      <BookingTicketCard
+        booking={{
+          ...sampleBookings[0],
+          paymentSource: 'direct',
+          refund: { status: 'completed', amount: 90 },
+        }}
+        onRequestCancel={() => undefined}
+      />
+    );
+
+    expect(screen.getByText('Booking Total')).toBeInTheDocument();
+    expect(screen.getByTestId('booking-refund')).toHaveTextContent('Refund completed');
+    expect(screen.getByTestId('booking-refund')).toHaveTextContent('₹90.00');
+  });
+
+  it('renders a signed QR code on a confirmed ticket', async () => {
+    render(
+      <BookingTicketCard
+        booking={{
+          ...sampleBookings[0],
+          paymentSource: 'demo',
+          refund: null,
+        }}
+        tickets={[
+          {
+            ticketRef: 'EHTKT-ABC123',
+            qrPayload: 'EHTKT-ABC123:abcdef',
+            status: 'valid',
+            bookingId: 501,
+            seatLabel: null,
+          },
+        ]}
+        onRequestCancel={() => undefined}
+      />
+    );
+
+    expect(await screen.findByTestId('ticket-qr')).toBeInTheDocument();
+    expect(screen.getByText('EHTKT-ABC123')).toBeInTheDocument();
   });
 });

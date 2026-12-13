@@ -3,13 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
-
-function createJsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
+import { createJsonResponse, discoveryActivityResponse } from './mockDiscoveryApis';
 
 function seedAuthenticatedSession(user: {
   id: number;
@@ -33,6 +27,20 @@ describe('EventHub authentication pages and navigation', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
+
+  function queueAssessment(...responses: Array<Response | Promise<Response>>) {
+    let index = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      if (index >= responses.length) {
+        throw new Error('Unexpected non-discovery fetch: ' + url);
+      }
+      return responses[index++];
+    });
+  }
+
 
   function renderAt(initialPath: string) {
     return render(
@@ -68,6 +76,55 @@ describe('EventHub authentication pages and navigation', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('suggests gmail.com for a common typo and does not submit until the address is corrected', async () => {
+      const user = userEvent.setup();
+      renderAt('/register');
+
+      await user.type(screen.getByLabelText(/full name/i), 'Merina');
+      await user.type(screen.getByLabelText(/email/i), 'merina@gamil.com');
+      await user.type(screen.getByLabelText(/password/i), 'Password123');
+      await user.click(screen.getByRole('button', { name: /create account/i }));
+
+      expect(screen.getByRole('status')).toHaveTextContent(/did you mean gmail\.com/i);
+      expect(screen.getByText(/does not verify that you own this email/i)).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: /use gmail\.com/i }));
+      expect(screen.getByLabelText(/email/i)).toHaveValue('merina@gmail.com');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('registers a legitimate custom email domain without a typo suggestion', async () => {
+      const user = userEvent.setup();
+      queueAssessment(
+        createJsonResponse(
+          {
+            user: {
+              id: 2,
+              name: 'Merina',
+              email: 'merina@myvenue.in',
+              role: 'user',
+            },
+          },
+          201
+        )
+      );
+
+      renderAt('/register');
+      await user.type(screen.getByLabelText(/full name/i), 'Merina');
+      await user.type(screen.getByLabelText(/email/i), 'merina@myvenue.in');
+      await user.type(screen.getByLabelText(/password/i), 'Password123');
+      await user.click(screen.getByRole('button', { name: /create account/i }));
+
+      expect(screen.queryByText(/did you mean/i)).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          '/api/auth/register',
+          expect.objectContaining({ method: 'POST' })
+        );
+      });
+    });
+
     it('shows validation error when password has fewer than 8 characters', async () => {
       const user = userEvent.setup();
       renderAt('/register');
@@ -83,8 +140,7 @@ describe('EventHub authentication pages and navigation', () => {
 
     it('submits valid registration data to the API and redirects to login', async () => {
       const user = userEvent.setup();
-      fetchMock.mockResolvedValueOnce(
-        createJsonResponse(
+      queueAssessment(createJsonResponse(
           {
             user: {
               id: 1,
@@ -94,8 +150,7 @@ describe('EventHub authentication pages and navigation', () => {
             },
           },
           201
-        )
-      );
+        ));
 
       renderAt('/register');
 
@@ -131,9 +186,7 @@ describe('EventHub authentication pages and navigation', () => {
 
     it('logs in successfully, saves session, and navigates to events page', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(
-          createJsonResponse({
+      queueAssessment(createJsonResponse({
             token: 'valid-jwt-token',
             user: {
               id: 1,
@@ -141,9 +194,8 @@ describe('EventHub authentication pages and navigation', () => {
               email: 'alice@example.com',
               role: 'user',
             },
-          })
-        )
-        .mockResolvedValueOnce(createJsonResponse({ events: [] }));
+          }),
+      createJsonResponse({ events: [] }));
 
       renderAt('/login');
 
@@ -161,9 +213,7 @@ describe('EventHub authentication pages and navigation', () => {
 
     it('shows an error message on failed login and stays on login page', async () => {
       const user = userEvent.setup();
-      fetchMock.mockResolvedValueOnce(
-        createJsonResponse({ error: 'Invalid email or password' }, 401)
-      );
+      queueAssessment(createJsonResponse({ error: 'Invalid email or password' }, 401));
 
       renderAt('/login');
 
@@ -186,7 +236,7 @@ describe('EventHub authentication pages and navigation', () => {
         email: 'alice@example.com',
         role: 'user',
       });
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: [] }));
+      queueAssessment(createJsonResponse({ events: [] }));
 
       renderAt('/events');
 
@@ -218,7 +268,12 @@ describe('EventHub authentication pages and navigation', () => {
         email: 'user@example.com',
         role: 'user',
       });
-      fetchMock.mockResolvedValue(createJsonResponse({ events: [] }));
+      fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const discovery = discoveryActivityResponse(url);
+        if (discovery) return discovery;
+        return createJsonResponse({ events: [] });
+      });
 
       renderAt('/admin');
 
@@ -235,7 +290,12 @@ describe('EventHub authentication pages and navigation', () => {
         email: 'admin@example.com',
         role: 'admin',
       });
-      fetchMock.mockResolvedValue(createJsonResponse({ events: [] }));
+      fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const discovery = discoveryActivityResponse(url);
+        if (discovery) return discovery;
+        return createJsonResponse({ events: [] });
+      });
 
       renderAt('/admin');
 

@@ -161,6 +161,19 @@ export function getEventMedia(category: string): CategoryMedia {
   return CATEGORY_MEDIA_MAP[category.trim().toLowerCase()] ?? DEFAULT_MEDIA;
 }
 
+/** Prefer the event cover, then the category photo. EventImage still paints the gradient if the file fails. */
+export function resolveEventImage(
+  category: string,
+  coverImageUrl?: string | null
+): { src: string; fallbackGradient: string } {
+  const media = getEventMedia(category);
+  const cover = typeof coverImageUrl === 'string' ? coverImageUrl.trim() : '';
+  return {
+    src: cover || media.imageUrl,
+    fallbackGradient: media.fallbackGradient,
+  };
+}
+
 export const EVENT_CATEGORY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'Music', label: 'Music & Concerts' },
   { value: 'Sports', label: 'Sports & Arenas' },

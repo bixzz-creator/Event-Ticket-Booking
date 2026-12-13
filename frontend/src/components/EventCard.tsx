@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EventItem } from '../types/event';
 import { formatTicketPrice } from '../utils/currency';
 import { formatEventDate, getIstDateBadgeParts, hasEventStarted } from '../utils/dateFormat';
-import { getEventMedia } from '../utils/eventMedia';
+import { resolveEventImage } from '../utils/eventMedia';
 import { Button } from './Button';
 import { DisplayHeading } from './DisplayHeading';
 import { EventImage } from './EventImage';
@@ -20,7 +20,7 @@ export function EventCard({ event, index = 0, onBookClick }: EventCardProps) {
   const started = hasEventStarted(event.eventDateTime);
   const soldOut = event.availableSeats <= 0;
   const isDisabled = started || soldOut;
-  const media = getEventMedia(event.category);
+  const media = resolveEventImage(event.category, event.coverImageUrl);
   const dateBadge = getIstDateBadgeParts(event.eventDateTime);
 
   const prevSeatsRef = useRef(event.availableSeats);
@@ -54,7 +54,7 @@ export function EventCard({ event, index = 0, onBookClick }: EventCardProps) {
       {/* Full-bleed Event Photograph */}
       <div className="relative h-48 w-full overflow-hidden border-b-[1.5px] border-[#121316] bg-[#EFEAE0] sm:h-52">
         <EventImage
-          src={media.imageUrl}
+          src={media.src}
           alt={event.name}
           fallbackGradient={media.fallbackGradient}
           className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"

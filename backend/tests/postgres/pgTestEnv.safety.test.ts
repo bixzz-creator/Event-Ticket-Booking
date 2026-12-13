@@ -1,4 +1,6 @@
 import {
+  closeTestPool,
+  getTestPool,
   REQUIRED_TEST_DATABASE_NAME,
   resolveTestDatabaseUrl,
   UnsafeTestDatabaseError,
@@ -78,5 +80,20 @@ describe('PostgreSQL TEST_DATABASE_URL safety harness', () => {
     expect(resolved).not.toContain('neondb');
     expect(resolved).not.toEqual(productionDirect);
     expect(resolved).not.toEqual(productionPooled);
+  });
+
+  it('closes the shared test pool so Jest can exit without forceExit', async () => {
+    const pool = getTestPool() as {
+      options: { allowExitOnIdle?: boolean };
+      ended: boolean;
+    };
+
+    try {
+      expect(pool.options.allowExitOnIdle).toBe(true);
+    } finally {
+      await closeTestPool();
+    }
+
+    expect(pool.ended).toBe(true);
   });
 });

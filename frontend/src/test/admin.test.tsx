@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import { countNonDiscoveryCalls, discoveryActivityResponse } from './mockDiscoveryApis';
 
 interface MockEvent {
   id: number;
@@ -71,6 +72,20 @@ describe('EventHub Admin Dashboard (/admin)', () => {
     vi.unstubAllGlobals();
   });
 
+  function queueAssessment(...responses: Array<Response | Promise<Response>>) {
+    let index = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      if (index >= responses.length) {
+        throw new Error('Unexpected non-discovery fetch: ' + url);
+      }
+      return responses[index++];
+    });
+  }
+
+
   function renderAdminPage() {
     return render(
       <MemoryRouter initialEntries={['/admin']}>
@@ -86,7 +101,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       unmount();
 
       seedSession('user');
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+      queueAssessment(createJsonResponse({ events: sampleEvents }));
 
       renderAdminPage();
       expect(await screen.findByRole('heading', { name: /upcoming events/i })).toBeInTheDocument();
@@ -94,7 +109,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
 
     it('fetches and displays events with full details, prices, and available seats for admin users', async () => {
       seedSession('admin');
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+      queueAssessment(createJsonResponse({ events: sampleEvents }));
 
       renderAdminPage();
 
@@ -129,11 +144,9 @@ describe('EventHub Admin Dashboard (/admin)', () => {
     it('shows loading, empty, and API error states on the admin dashboard', async () => {
       seedSession('admin');
       let resolveFetch!: (value: Response) => void;
-      fetchMock.mockReturnValueOnce(
-        new Promise<Response>((resolve) => {
+      queueAssessment(new Promise<Response>((resolve) => {
           resolveFetch = resolve;
-        })
-      );
+        }));
 
       const { unmount } = renderAdminPage();
       expect(screen.getByRole('status')).toHaveTextContent(/loading upcoming events/i);
@@ -147,9 +160,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       ).toBeInTheDocument();
       unmount();
 
-      fetchMock.mockResolvedValueOnce(
-        createJsonResponse({ error: 'Database unavailable' }, 500)
-      );
+      queueAssessment(createJsonResponse({ error: 'Database unavailable' }, 500));
       renderAdminPage();
       expect(await screen.findByRole('alert')).toHaveTextContent(/database unavailable/i);
     });
@@ -159,7 +170,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
     it('opens the Create Event modal and validates required, negative, and fractional fields', async () => {
       const user = userEvent.setup();
       seedSession('admin');
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+      queueAssessment(createJsonResponse({ events: sampleEvents }));
 
       renderAdminPage();
       await screen.findByTestId('admin-event-row-1');
@@ -170,7 +181,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       // Empty submission shows validation errors without calling POST /api/events
       await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
       expect(within(dialog).getByRole('alert')).toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Fill text/date fields, then test negative price and fractional seats
       await user.type(within(dialog).getByLabelText(/event code/i), 'EVT-FREE-100');
@@ -188,7 +199,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       await user.type(seatsInput, '20');
       await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/non-negative|0 or greater/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Reject negative seats
       await user.clear(priceInput);
@@ -197,14 +208,14 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       await user.type(seatsInput, '-5');
       await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/non-negative|0 or greater/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Reject fractional seats
       await user.clear(seatsInput);
       await user.type(seatsInput, '12.5');
       await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/whole number/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
     });
 
     it('allows zero ticket price and zero seats and sends POST /api/events with JWT token', async () => {
@@ -222,10 +233,9 @@ describe('EventHub Admin Dashboard (/admin)', () => {
         availableSeats: 0,
       };
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ event: createdEvent }, 201))
-        .mockResolvedValueOnce(createJsonResponse({ events: [...sampleEvents, createdEvent] }));
+      queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ event: createdEvent }, 201),
+      createJsonResponse({ events: [...sampleEvents, createdEvent] }));
 
       renderAdminPage();
       await screen.findByTestId('admin-event-row-1');
@@ -283,11 +293,8 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       const user = userEvent.setup();
       seedSession('admin');
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(
-          createJsonResponse({ error: 'Event code already exists' }, 409)
-        );
+      queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ error: 'Event code already exists' }, 409));
 
       renderAdminPage();
       await screen.findByTestId('admin-event-row-1');
@@ -327,14 +334,11 @@ describe('EventHub Admin Dashboard (/admin)', () => {
         availableSeats: 80,
       };
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockReturnValueOnce(
-          new Promise<Response>((resolve) => {
+      queueAssessment(createJsonResponse({ events: sampleEvents }),
+      new Promise<Response>((resolve) => {
             resolveCreate = resolve;
-          })
-        )
-        .mockResolvedValueOnce(createJsonResponse({ events: [...sampleEvents, createdEvent] }));
+          }),
+      createJsonResponse({ events: [...sampleEvents, createdEvent] }));
 
       renderAdminPage();
       await screen.findByTestId('admin-event-row-1');
@@ -379,10 +383,9 @@ describe('EventHub Admin Dashboard (/admin)', () => {
         availableSeats: 30,
       };
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ event: createdEvent }, 201))
-        .mockResolvedValueOnce(createJsonResponse({ error: 'Temporary refresh outage' }, 500));
+      queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ event: createdEvent }, 201),
+      createJsonResponse({ error: 'Temporary refresh outage' }, 500));
 
       renderAdminPage();
       await screen.findByTestId('admin-event-row-1');
@@ -424,10 +427,9 @@ describe('EventHub Admin Dashboard (/admin)', () => {
         ticketPrice: 95,
       };
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ event: updatedEvent }))
-        .mockResolvedValueOnce(createJsonResponse({ events: [updatedEvent, sampleEvents[1]] }));
+      queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ event: updatedEvent }),
+      createJsonResponse({ events: [updatedEvent, sampleEvents[1]] }));
 
       renderAdminPage();
       const row1 = await screen.findByTestId('admin-event-row-1');
@@ -491,10 +493,9 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       const user = userEvent.setup();
       seedSession('admin');
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ message: 'Event deleted successfully' }))
-        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[1]] }));
+      queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ message: 'Event deleted successfully' }),
+      createJsonResponse({ events: [sampleEvents[1]] }));
 
       renderAdminPage();
       const row1 = await screen.findByTestId('admin-event-row-1');
@@ -505,7 +506,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       expect(within(cancelDialog).getByText(/Neon Skyline Concert/i)).toBeInTheDocument();
       await user.click(within(cancelDialog).getByRole('button', { name: /cancel|keep event/i }));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Open and confirm deletion
       await user.click(within(row1).getByRole('button', { name: /delete/i }));
@@ -535,11 +536,8 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       const user = userEvent.setup();
       seedSession('admin');
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(
-          createJsonResponse({ error: 'Cannot delete an event with existing bookings' }, 409)
-        );
+      queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ error: 'Cannot delete an event with existing bookings' }, 409));
 
       renderAdminPage();
       const row1 = await screen.findByTestId('admin-event-row-1');
@@ -567,10 +565,9 @@ describe('EventHub Admin Dashboard (/admin)', () => {
         availableSeats: 67,
       };
 
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ event: updatedEvent }))
-        .mockResolvedValueOnce(createJsonResponse({ events: [updatedEvent, sampleEvents[1]] }));
+      queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ event: updatedEvent }),
+      createJsonResponse({ events: [updatedEvent, sampleEvents[1]] }));
 
       renderAdminPage();
       const row1 = await screen.findByTestId('admin-event-row-1');
@@ -585,13 +582,13 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       await user.type(seatsInput, '0');
       await user.click(submitBtn);
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/positive whole number/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       await user.clear(seatsInput);
       await user.type(seatsInput, '4.5');
       await user.click(submitBtn);
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/whole number/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Valid positive integer
       await user.clear(seatsInput);

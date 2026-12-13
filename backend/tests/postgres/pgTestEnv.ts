@@ -112,7 +112,8 @@ export function resolveTestDatabaseUrl(
     }
   }
 
-  return normalizeConnectionString(testUrl);
+  // Keep sslmode/channel_binding from .env — only comparisons above use normalized forms.
+  return testUrl;
 }
 
 let sharedPool: Pool | null = null;
@@ -120,8 +121,14 @@ let sharedPool: Pool | null = null;
 export function getTestPool(): Pool {
   if (!sharedPool) {
     sharedPool = createPostgresPool(resolveTestDatabaseUrl(), {
-      max: 10,
+      // API tests need concurrent checkout (transactions + pool.query). Keep small.
+      max: 3,
       connectionTimeoutMillis: 20000,
+      // Idle Neon sockets must not keep the Jest worker alive after the suite.
+      allowExitOnIdle: true,
+      // Apply search_path at backend start — avoids empty search_path on Neon and
+      // avoids racing SET queries in pool 'connect' handlers.
+      options: '-c search_path=public',
     });
   }
   return sharedPool;

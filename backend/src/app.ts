@@ -2,7 +2,15 @@ import cors from 'cors';
 import express, { Request, Response } from 'express';
 import authRoutes from './routes/authRoutes';
 import bookingRoutes from './routes/bookingRoutes';
+import checkoutRoutes from './routes/checkoutRoutes';
+import discoveryRoutes from './routes/discoveryRoutes';
 import eventRoutes from './routes/eventRoutes';
+import meRoutes from './routes/meRoutes';
+import notificationRoutes from './routes/notificationRoutes';
+import adminAnalyticsRoutes from './routes/adminAnalyticsRoutes';
+import reviewRoutes, { adminReviewRouter } from './routes/reviewRoutes';
+import supportRoutes, { adminSupportRouter } from './routes/supportRoutes';
+import ticketRoutes from './routes/ticketRoutes';
 
 function createCorsMiddleware() {
   const raw = process.env.CORS_ORIGIN?.trim();
@@ -39,8 +47,19 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRoutes);
+  app.use('/api/discovery', discoveryRoutes);
   app.use('/api/events', eventRoutes);
   app.use('/api/bookings', bookingRoutes);
+  app.use('/api/checkout', checkoutRoutes);
+  app.use('/api/tickets', ticketRoutes);
+  app.use('/api/admin/tickets', ticketRoutes);
+  app.use('/api/reviews', reviewRoutes);
+  app.use('/api/admin', adminAnalyticsRoutes);
+  app.use('/api/admin/reviews', adminReviewRouter);
+  app.use('/api/notifications', notificationRoutes);
+  app.use('/api/support', supportRoutes);
+  app.use('/api/admin/support', adminSupportRouter);
+  app.use('/api/me', meRoutes);
 
   return app;
 }

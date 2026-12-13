@@ -2,6 +2,7 @@ import { calculateBookingTotal, toMoneyNumber } from './money';
 import { hasEventStarted } from './time';
 import type { PostgresExecutor } from './types';
 import { withTransaction } from './types';
+import { cancelTicketsForBooking, issueTicketsForBooking } from './ticketRepository';
 
 export type BookingStatus = 'confirmed' | 'cancelled';
 
@@ -17,7 +18,10 @@ export interface BookingRecord {
 
 export type CreateBookingResult =
   | { ok: true; booking: BookingRecord }
-  | { ok: false; reason: 'not_found' | 'past_event' | 'insufficient_seats' };
+  | {
+      ok: false;
+      reason: 'not_found' | 'past_event' | 'insufficient_seats' | 'reserved_seating_required';
+    };
 
 export type CancelBookingResult =
   | { ok: true; booking: BookingRecord }
@@ -28,6 +32,7 @@ interface EventLockRow {
   event_date_time: string;
   ticket_price: string | number;
   available_seats: number;
+  seating_mode?: string;
 }
 
 interface BookingRow {
@@ -46,6 +51,9 @@ export interface BookingWithEventRecord extends BookingRecord {
   venue: string;
   category: string;
   eventDateTime: string;
+  coverImageUrl: string | null;
+  paymentSource: 'demo' | 'direct';
+  refund: { status: string; amount: number } | null;
 }
 
 interface BookingWithEventRow extends BookingRow {
@@ -54,6 +62,10 @@ interface BookingWithEventRow extends BookingRow {
   venue: string;
   category: string;
   event_date_time: string;
+  cover_image_url: string | null;
+  refund_status: string | null;
+  refund_amount: string | number | null;
+  demo_payment_count: string | number;
 }
 
 function mapBooking(row: BookingRow): BookingRecord {
@@ -74,7 +86,11 @@ export async function listBookingsByUserId(
 ): Promise<BookingWithEventRecord[]> {
   const result = await db.query<BookingWithEventRow>(
     `SELECT b.id, b.user_id, b.event_id, b.ticket_count, b.total_price, b.booking_date, b.status,
-            e.event_code, e.name AS event_name, e.venue, e.category, e.event_date_time
+            e.event_code, e.name AS event_name, e.venue, e.category, e.event_date_time,
+            e.cover_image_url,
+            (SELECT status FROM refunds WHERE booking_id = b.id ORDER BY id DESC LIMIT 1) AS refund_status,
+            (SELECT amount FROM refunds WHERE booking_id = b.id ORDER BY id DESC LIMIT 1) AS refund_amount,
+            (SELECT COUNT(*) FROM demo_payments WHERE booking_id = b.id AND status = 'succeeded') AS demo_payment_count
      FROM bookings b
      JOIN events e ON e.id = b.event_id
      WHERE b.user_id = $1
@@ -89,6 +105,11 @@ export async function listBookingsByUserId(
     venue: row.venue,
     category: row.category,
     eventDateTime: row.event_date_time,
+    coverImageUrl: row.cover_image_url?.trim() || null,
+    paymentSource: Number(row.demo_payment_count) > 0 ? 'demo' : 'direct',
+    refund: row.refund_status
+      ? { status: row.refund_status, amount: toMoneyNumber(row.refund_amount ?? 0) }
+      : null,
   }));
 }
 
@@ -107,7 +128,7 @@ export async function createBookingAtomic(
 ): Promise<CreateBookingResult> {
   return withTransaction(db, async (client) => {
     const eventResult = await client.query<EventLockRow>(
-      `SELECT id, event_date_time, ticket_price, available_seats
+      `SELECT id, event_date_time, ticket_price, available_seats, seating_mode
        FROM events
        WHERE id = $1
        FOR UPDATE`,
@@ -117,6 +138,10 @@ export async function createBookingAtomic(
     const event = eventResult.rows[0];
     if (!event) {
       return { ok: false, reason: 'not_found' };
+    }
+
+    if (event.seating_mode === 'reserved') {
+      return { ok: false, reason: 'reserved_seating_required' };
     }
 
     if (hasEventStarted(event.event_date_time, input.nowUtcIso)) {
@@ -150,9 +175,20 @@ export async function createBookingAtomic(
       [input.userId, input.eventId, input.ticketCount, totalPrice, input.nowUtcIso]
     );
 
+    const booking = mapBooking(insertResult.rows[0]);
+    const unitPrice = toMoneyNumber(event.ticket_price);
+    await issueTicketsForBooking(client, {
+      bookingId: booking.id,
+      nowUtcIso: input.nowUtcIso,
+      lines: Array.from({ length: input.ticketCount }, () => ({
+        seatLabel: null,
+        unitPrice,
+      })),
+    });
+
     return {
       ok: true,
-      booking: mapBooking(insertResult.rows[0]),
+      booking,
     };
   });
 }
@@ -232,6 +268,35 @@ export async function cancelBookingAtomic(
       return { ok: false, reason: 'already_cancelled' };
     }
 
+    const bookingSeats = await client.query<{
+      seat_id: number;
+      ticket_category_id: number;
+      is_accessible: boolean;
+    }>(
+      `SELECT bs.seat_id, bs.ticket_category_id, s.is_accessible
+       FROM booking_seats bs
+       JOIN seats s ON s.id = bs.seat_id
+       WHERE bs.booking_id = $1`,
+      [input.bookingId]
+    );
+
+    if (bookingSeats.rows.length > 0) {
+      for (const seat of bookingSeats.rows) {
+        const restoreStatus = seat.is_accessible ? 'accessible' : 'available';
+        await client.query(
+          `UPDATE seats SET status = $1 WHERE id = $2 AND status = 'booked'`,
+          [restoreStatus, seat.seat_id]
+        );
+        await client.query(
+          `UPDATE ticket_categories
+           SET available_count = available_count + 1
+           WHERE id = $1`,
+          [seat.ticket_category_id]
+        );
+      }
+      await client.query(`DELETE FROM booking_seats WHERE booking_id = $1`, [input.bookingId]);
+    }
+
     // Restore seats only after the booking row successfully flipped to cancelled.
     await client.query(
       `UPDATE events
@@ -239,6 +304,8 @@ export async function cancelBookingAtomic(
        WHERE id = $2`,
       [row.ticket_count, eventId]
     );
+
+    await cancelTicketsForBooking(client, input.bookingId);
 
     return {
       ok: true,

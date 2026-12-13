@@ -5,7 +5,7 @@ import {
 } from '../../src/db/postgres/bookingRepository';
 import { PostgresNotImplementedError } from '../../src/db/postgres/errors';
 import { createEvent, findEventById } from '../../src/db/postgres/eventRepository';
-import { initializePostgresSchema, resetPostgresSchema } from '../../src/db/postgres/schema';
+import { resetAndInitializePostgresSchema } from '../../src/db/postgres/schema';
 import { createUser, findUserByEmail } from '../../src/db/postgres/userRepository';
 import {
   assertTestDatabaseConnectivity,
@@ -38,8 +38,7 @@ describe('PostgreSQL integration (Neon TEST_DATABASE_URL)', () => {
 
   beforeEach(async () => {
     const pool = getTestPool();
-    await resetPostgresSchema(pool);
-    await initializePostgresSchema(pool);
+    await resetAndInitializePostgresSchema(pool);
   });
 
   it('initializes users, events, and bookings tables with required constraints', async () => {
