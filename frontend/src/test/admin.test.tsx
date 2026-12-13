@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
-import { discoveryActivityResponse } from './mockDiscoveryApis';
+import { countNonDiscoveryCalls, discoveryActivityResponse } from './mockDiscoveryApis';
 
 interface MockEvent {
   id: number;
@@ -181,7 +181,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       // Empty submission shows validation errors without calling POST /api/events
       await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
       expect(within(dialog).getByRole('alert')).toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Fill text/date fields, then test negative price and fractional seats
       await user.type(within(dialog).getByLabelText(/event code/i), 'EVT-FREE-100');
@@ -199,7 +199,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       await user.type(seatsInput, '20');
       await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/non-negative|0 or greater/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Reject negative seats
       await user.clear(priceInput);
@@ -208,14 +208,14 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       await user.type(seatsInput, '-5');
       await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/non-negative|0 or greater/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Reject fractional seats
       await user.clear(seatsInput);
       await user.type(seatsInput, '12.5');
       await user.click(within(dialog).getByRole('button', { name: /save event|create event/i }));
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/whole number/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
     });
 
     it('allows zero ticket price and zero seats and sends POST /api/events with JWT token', async () => {
@@ -506,7 +506,7 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       expect(within(cancelDialog).getByText(/Neon Skyline Concert/i)).toBeInTheDocument();
       await user.click(within(cancelDialog).getByRole('button', { name: /cancel|keep event/i }));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Open and confirm deletion
       await user.click(within(row1).getByRole('button', { name: /delete/i }));
@@ -582,13 +582,13 @@ describe('EventHub Admin Dashboard (/admin)', () => {
       await user.type(seatsInput, '0');
       await user.click(submitBtn);
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/positive whole number/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       await user.clear(seatsInput);
       await user.type(seatsInput, '4.5');
       await user.click(submitBtn);
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/whole number/i);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
       // Valid positive integer
       await user.clear(seatsInput);
