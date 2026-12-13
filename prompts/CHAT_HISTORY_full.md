@@ -202234,12 +202234,439 @@ Do not add features, rerun full tests or modify production data.
 Report the final GitHub URL, live website URL, final commit hash, deliverable checklist and any remaining submission blockers.
 </user_query>
 
+### 692. ASSISTANT
+
+The live site is the first check. I’ll confirm health and checkout, then export the conversation history with the same redaction rules used for the earlier audit.
+
+### 693. ASSISTANT
+
+The live checkout route is up. Two real session tokens and the Windows short username are still in the chat export, so I’m redacting those before anything is committed.
+
+### 694. ASSISTANT
+
+The submission commit is on `main` and has been pushed.
+
+**GitHub:** https://github.com/bixzz-creator/Event-Ticket-Booking  
+**Live site:** https://eventhub-ticket-booking.netlify.app  
+**Live API:** https://event-ticket-booking-967k.onrender.com  
+**Final commit:** `fe7c3455c00dfbe7709e9c37efe1736fea9404c1`
+
+The application code in that commit is still `d4e6b57` (merge `e77c8d7`). This commit adds the deployment notes and the redacted AI history.
+
+**Live checks.** `GET /api/health` returned 200 `{"status":"ok"}`. `GET /api/checkout/demo-methods`, `GET /api/tickets/me`, and `GET /api/admin/audit-logs` returned 401 `Authentication token is required`. Those routes returned 404 before this deployment. The Netlify page returned 200, and `assets/index-BiY5XXwm.js` contains the confirmation ticket, demo checkout, seat selection, and PDF download UI. Production data was not changed. Your manual check of login, discovery, demo checkout, and digital tickets is recorded in `README.md`.
+
+**Deliverables**
+
+| Item | Status |
+|---|---|
+| Mandatory booking features and commercial additions | In `d4e6b57`, and the new API routes are live |
+| `README.md` setup, env examples, API, TDD, tests, screenshots, AI usage, limitations | Present, with empty secret fields in the env examples |
+| `TEST_REPORT.md` | 379 passed at `d4e6b57`. Coverage percentages are labeled as the `f0625f4` run |
+| Screenshots `01`–`15` plus ticket and invoice PDFs | Present |
+| Additive migrations `001`–`006` | Present |
+| Redacted AI history under `prompts/` | Committed. 10 compaction segments (`000`–`009`), 691 live messages, 9 main subagents, 6 other conversations, 6 nested subagents |
+| Both co-author trailers on this commit | Present |
+
+**History limits.** Cursor’s compaction summaries are lossy. There is no transcript before `segment_000`, and no complete pre-compaction tool log. The reply that created this package is not inside the export, because it is written after the export. An unredacted backup remains outside the repo in your Documents folder.
+
+**Credential audit.** `backend/.env` is gitignored and not tracked. No Neon password token, compact JWT, GitHub token, or `neondb_owner` URL was found in git history. The packaged history had two live JWTs, the Windows username, and personal addresses at `myvenue.in` and `pmail.com`; those were replaced before the commit. Fixture database URLs and demo emails were left in place.
+
+**Remaining items, history not rewritten**
+
+- 19 early commits have the Cursor trailer and are missing the ChatGPT trailer: `397984b`, `81d0ae4`, `f9f6808`, `394139c`, `655a2a2`, `f0e89fc`, `bddfb75`, `955782d`, `b27582b`, `1dfc24d`, `c1947b0`, `d4ad048`, `c3e517e`, `2cd4e7f`, `e9773de`, `28ea696`, `624215f`, `15712ff`, `8f2bcdf`. The other 77 commits have both trailers.
+- A personal address at `myvenue.in` is still in `frontend/src/test/auth.test.tsx` and `frontend/src/test/emailDomainSuggestion.test.ts`, including older commits.
+- Credential rotation was not performed or verified from this repository.
+
+### 695. USER
+
+<timestamp>Sunday, Dec 13, 2026, 6:45 PM (UTC+5:30)</timestamp>
+<user_query>
+Perform a final code quality audit against the Incubyte assessment's Clean Coding Practices and SOLID requirements.
+
+Review the entire backend and frontend for:
+
+1. Single Responsibility Principle (SRP).
+2. Open/Closed Principle (OCP).
+3. Liskov Substitution Principle (LSP), where applicable.
+4. Interface Segregation Principle (ISP).
+5. Dependency Inversion Principle (DIP).
+6. Separation of concerns between routes, controllers, services, repositories and UI components.
+7. Meaningful variable, function and class names.
+8. Duplicate code and unnecessary complexity.
+9. Error handling and input validation.
+10. TypeScript type safety.
+11. Modular and reusable components.
+12. Readability, maintainability and meaningful comments.
+13. Test quality and genuine Red-Green-Refactor practices.
+14. Unused code, imports and dependencies.
+15. Hardcoded credentials and insecure configurations.
+
+For each principle, provide:
+- PASS, PARTIAL, FAIL or NOT APPLICABLE.
+- Actual file paths and code evidence.
+- Identified weaknesses.
+- Recommended improvements.
+- Severity of each issue.
+
+Do not give artificial scores or claim compliance without evidence.
+
+This is a read-only audit. Do not modify code, refactor, install dependencies, rerun full tests, commit or deploy.
+
+Complete within 5 minutes and provide a concise report. Prioritize mandatory Incubyte requirements.
+</user_query>
+
+### 696. ASSISTANT
+
+I’ll review the backend and frontend against the Incubyte clean-code and SOLID requirements and report only what the code actually shows.
+
+### 697. ASSISTANT
+
+The SQLite API is layered and typed. The PostgreSQL app repeats that stack in one file, so several SOLID checks are only partial. No production source file contains a live credential.
+
+## 1. Single Responsibility — PARTIAL
+
+SQLite routes only bind handlers. `backend/src/routes/eventRoutes.ts` imports controllers and middleware and does not contain booking or validation logic.
+
+`backend/src/db/postgres/createPostgresApp.ts` is about 2,690 lines. It defines CORS, authentication, event validation, and the HTTP handlers (`createCorsMiddleware` at line 192, `validateEventPayload` at line 224, `createPostgresApp` at line 450). That file has more than one reason to change.
+
+`backend/src/controllers/eventController.ts` both validates the body (`validateEventPayload`, lines 31–70) and writes through the repository. That is a reasonable controller size.
+
+**Weakness:** one Postgres change can require edits in both the SQLite controller and the monolith. **Severity: high.** Split the Postgres app onto the same route and controller modules, with the pool passed in.
+
+## 2. Open/Closed — PARTIAL
+
+`backend/src/app.ts` mounts new routers without rewriting existing ones (`app.use('/api/checkout', checkoutRoutes)` and the other mounts). A new SQLite route can be a new file.
+
+The same behavior on Postgres is added by editing `createPostgresApp.ts`. `validateEventPayload` is copied there instead of being shared.
+
+**Weakness:** the second driver is not closed against modification. **Severity: high.** Share the validators and handlers; keep driver-specific SQL in the repositories.
+
+## 3. Liskov Substitution — NOT APPLICABLE
+
+There is no domain class hierarchy whose subtypes must replace a base type. SQLite and Postgres repositories are parallel functions, not subtypes. The failure to swap them is the dependency issue below, not a broken subclass.
+
+## 4. Interface Segregation — PASS
+
+Callers import the functions they use. `backend/src/controllers/bookingController.ts` imports `cancelBookingAtomic`, `createBookingAtomic`, and `listBookingsByUserId` only. `AuthenticatedRequest` in `backend/src/middleware/authMiddleware.ts` adds `user?: PublicUser` and nothing else.
+
+No client is forced to implement an unused method. Formal interfaces are thin because the code uses modules rather than interface types.
+
+## 5. Dependency Inversion — PARTIAL
+
+`bookingController.ts` imports `../db/bookingRepository` and `../db/eventRepository` directly. `authMiddleware.ts` calls SQLite `findUserById`. The Postgres app builds its own `createAuthenticate(pool)` at line 400 instead of depending on an auth abstraction.
+
+`backend/src/services/demoPayments.ts` and `backend/src/services/tickets.ts` are concrete modules with no database import, and controllers call them by name. The frontend uses `frontend/src/services/api.ts` the same way.
+
+**Weakness:** a repository cannot be replaced in tests or in production without editing the caller or maintaining a second app. **Severity: high.** Depend on small repository functions that accept a SQLite database or a Postgres pool.
+
+## 6. Separation of concerns — PARTIAL
+
+SQLite flow is routes, then controllers, then repositories, with services for demo payments, tickets, discovery, and notifications. `eventRoutes.ts` is the clean example.
+
+Postgres HTTP handlers live under `backend/src/db/postgres/`, so the database folder also owns the web app.
+
+The UI split is real: `frontend/src/services/eventsApi.ts` and the other API modules fetch data, and components such as `EventCard.tsx` and `BookingTicketCard.tsx` render it. `CheckoutPage.tsx` and `AdminAnalyticsPanels.tsx` still mix layout, requests, and success state.
+
+**Severity: high** for the Postgres file, **low** for the large pages.
+
+## 7. Names — PASS
+
+`bookEventHandler`, `parsePositiveId`, `DEMO_PAYMENT_ACCOUNTS`, `resolveEventImage`, and `requireAdmin` say what they do. `createPostgresApp` is the unclear name: it is a second Express application, not a database factory.
+
+**Severity: low.**
+
+## 8. Duplication and complexity — PARTIAL
+
+`createCorsMiddleware`, `requireAdmin`, and `validateEventPayload` exist in both `app.ts` / the controllers and `createPostgresApp.ts`. `EventCard.tsx` and `DiscoveryEventCard.tsx` both format price, date, and image, then diverge on wishlist and booking.
+
+`backend/src/data/demoEvents.ts` and `phase1DemoEvents.ts` are both used, by `seedDemoEvents.ts` and `seedPhase1DemoContent.ts`. They are two catalogues, not dead copies.
+
+**Severity: high** for the duplicated server stack, **low** for the two cards.
+
+## 9. Error handling and validation — PASS
+
+`bookEventHandler` rejects a missing user (401), a bad id (400), conflicting `tickets` and `ticketCount` (400), and a non-positive `tickets` value (400). `authenticate` returns `Authentication token is required` or `Invalid or expired token`. `getJwtSecret()` in `backend/src/utils/jwt.ts` throws if `JWT_SECRET` is unset. Postgres production mode refuses SQLite in `backend/src/db/postgres/runtime.ts`.
+
+`createCorsMiddleware` in `app.ts` (lines 15–21) uses open CORS when `CORS_ORIGIN` is empty, including if that variable is forgotten in production. The same helper is copied into the Postgres app. **Severity: medium.** Require an allow-list when `NODE_ENV` is production.
+
+## 10. TypeScript — PASS
+
+A search of `backend/src` and `frontend/src` found no `any` or `as any`. Request bodies use `unknown` and then type checks, as in `EventRequestBody` and `BookEventBody`. The remaining casts are narrow: `as EventRequestBody` after a null check, and `as SignOptions['expiresIn']` for the JWT expiry string.
+
+## 11. Reusable components — PASS
+
+`Button`, `EventImage`, `ModalDialog`, `BookingTicketCard`, and `resolveApiUrl` are shared. Pages still own large flows, so reuse is real and incomplete. **Severity: low.**
+
+## 12. Readability and comments — PASS
+
+Comments state policy rather than narrate code: the demo-checkout notice in `demoPayments.ts`, the CORS note in `app.ts`, and the production database rules in `runtime.ts`. The Postgres file is hard to read because of length, not because names are obscure. **Severity: medium**, same root cause as the monolith.
+
+## 13. Tests and Red-Green-Refactor — PARTIAL
+
+Early history has separate red, then green, commits. Examples: `81d0ae4` then `f9f6808` for registration, `394139c` then `655a2a2` for login, `c1947b0` then `d4ad048` for search. `backend/tests/bookings.test.ts` and the controller checks above exercise invalid input and auth, not only a happy path.
+
+Later work does not keep that rhythm. `d4e6b57` puts the QR, PDF, and confirmation behavior in one commit with its tests. This audit did not rerun the suites. **Severity: low** for assessment evidence. Keep the next behavior change as a failing test commit before the implementation commit.
+
+## 14. Unused code — not fully measured
+
+No unused-import or dependency tool was run. Both demo-data modules are imported by seed scripts. `pdfkit` is not a dependency; PDFs are built in `backend/src/services/tickets.ts`. I cannot claim the tree has zero unused exports.
+
+## 15. Credentials and insecure configuration — PASS
+
+Application code reads `JWT_SECRET` and `DATABASE_URL` from the environment. `backend/.env` is gitignored. Demo accounts in `demoPayments.ts` are labeled dummy (`demo@eventhub`, card `•••• 1111`). Tests use `test-jwt-secret-key` and `Password123` only under `backend/tests/`.
+
+A personal `myvenue.in` address remains in `frontend/src/test/auth.test.tsx` and `frontend/src/test/emailDomainSuggestion.test.ts`. That is personal data in a fixture, not a password. The open CORS default above is the configuration weakness. **Severity: medium** for CORS, **low** for the fixture email.
+
+The mandatory gap is the second, inlined Postgres application. The SQLite path meets the assessment’s layering, validation, and naming expectations.
+
+### 698. USER
+
+<timestamp>Sunday, Dec 13, 2026, 6:47 PM (UTC+5:30)</timestamp>
+<user_query>
+Document the actual Clean Code and SOLID audit findings in docs/CODE_QUALITY.md.
+
+Include:
+- Existing layered architecture and reusable components.
+- SOLID principles with honest PASS, PARTIAL and NOT APPLICABLE results.
+- PostgreSQL monolithic application limitation.
+- Duplicated validation and middleware.
+- Dependency inversion improvement opportunities.
+- Production CORS configuration requirement.
+- Future refactoring plan.
+
+Replace the personal email fixtures with fictional example.com addresses and run only the affected tests.
+
+Update the README with a short architecture trade-offs section linking to the code quality report.
+
+Do not perform large refactoring, rewrite Git history, change production behavior or add features.
+
+Commit and push with both AI co-author trailers.
+
+Complete within 5 minutes.
+</user_query>
+
+### 699. ASSISTANT
+
+I’ll record the audit as written, swap the personal email fixtures for fictional `example.com` addresses, and run only the tests that use them.
+
+### 700. ASSISTANT
+
+The audit is in `docs/CODE_QUALITY.md`, and `main` is pushed as `84d358f0884197721b22a8d0133fe7f0850b2061`.
+
+The report records the SQLite layering, the reusable UI components, and the SOLID results: Interface Segregation and the other passing checks, partial results for Single Responsibility, Open/Closed, and Dependency Inversion, and Liskov Substitution as not applicable. It also records the PostgreSQL monolith in `backend/src/db/postgres/createPostgresApp.ts`, the duplicated validation and middleware, the dependency-inversion gap, the production `CORS_ORIGIN` requirement, and a refactor plan that was not applied.
+
+`guest@example.com` replaces the personal address in `frontend/src/test/auth.test.tsx` and `frontend/src/test/emailDomainSuggestion.test.ts`. Those two files passed, 19 tests. Older commits still contain the previous address. The README architecture section links to the report.
+
+### 701. USER
+
+<timestamp>Sunday, Dec 13, 2026, 6:49 PM (UTC+5:30)</timestamp>
+
+<user_query>Briefly inform the user about the task result and perform any follow-up actions (if needed). If there's no follow-ups needed, don't explicitly say that.</user_query>
+
+### 702. ASSISTANT
+
+The two affected frontend test files passed: 19 tests in `auth.test.tsx` and `emailDomainSuggestion.test.ts`. That result is already in commit `84d358f` on `main`.
+
+### 703. USER
+
+<timestamp>Sunday, Dec 13, 2026, 6:57 PM (UTC+5:30)</timestamp>
+<user_query>
+Add a clearly visible "Demo Login Credentials" section near the top of README.md, immediately below the live application link.
+
+Include a table containing:
+- Demo User: Email and Password.
+- Demo Admin: Email and Password.
+
+Use dedicated demo accounts with fictional email addresses and no personal information.
+
+Ensure both accounts actually work on the live application and have the correct roles. Do not invent credentials or publish my personal admin password.
+
+Clearly mention that this is an assessment demonstration environment and that all payments are simulated.
+
+Do not expose database credentials, JWT secrets or other infrastructure secrets.
+
+If dedicated demo accounts do not exist, ask me to create them before publishing the credentials.
+
+Commit and push the README changes with both AI co-author trailers.
+</user_query>
+
+### 704. ASSISTANT
+
+I’ll look for dedicated fictional demo accounts already in the project. I won’t publish a password unless both accounts exist and sign in on the live site with the right roles.
+
+### 705. ASSISTANT
+
+Dedicated demo accounts are not in the repository, so I have not added a credentials section or published a password.
+
+The live site is https://eventhub-ticket-booking.netlify.app. Test passwords such as `Password123` exist only in automated tests. The seeded admin address `admin@eventhub.local` takes its password from the local environment, and that password must not go in the README.
+
+Create these two accounts on the live application, then send me the fictional email and password for each:
+
+- A **demo user** with role `user`.
+- A **demo admin** with role `admin`, using a new fictional address rather than your personal admin password.
+
+After you confirm both can sign in, I will add the “Demo Login Credentials” table directly under the live-site link, note that this is an assessment demo and that payments are simulated, and commit and push the README with both co-author trailers.
+
+### 706. USER
+
+<timestamp>Sunday, Dec 13, 2026, 6:58 PM (UTC+5:30)</timestamp>
+<user_query>
+Create two dedicated reviewer accounts for the assessment using the existing registration and admin seed mechanisms.
+
+Demo User:
+- Email: reviewer.user@example.com
+- Role: user
+
+Demo Admin:
+- Email: reviewer.admin@example.com
+- Role: admin
+
+Generate separate passwords specifically for these public demo accounts.
+
+Use the existing production PostgreSQL database through the approved configuration. If production access is unavailable, provide the exact commands I need to run manually.
+
+Do not modify existing users, passwords, events or bookings. Do not enable public admin registration.
+
+Verify both accounts can log in and have the correct permissions.
+
+After successful verification, add both demo account credentials to the README under "Demo Login Credentials".
+
+Mention that this is a public assessment demonstration environment with simulated payments.
+
+Do not expose infrastructure credentials or existing admin passwords.
+
+Commit and push with both AI co-author trailers.
+</user_query>
+
+### 707. ASSISTANT
+
+I’ll create the two reviewer accounts with the existing register and admin-seed paths, and I won’t change any current users. First I’m checking how those paths choose the production database.
+
+### 708. ASSISTANT
+
+Registration only creates a normal user, and the admin seed inserts a new admin when that email is missing. I’ll use those paths against production and leave every existing account unchanged.
+
+### 709. ASSISTANT
+
+The demo user is live and verified. The demo admin was not created, because this machine can no longer authenticate to the production database. No existing users, passwords, events, or bookings were changed, and public registration still cannot create an admin.
+
+**Demo user** `reviewer.user@example.com` was created through the live registration API. Login returned role `user`. `GET /api/events` returned 200, and `GET /api/admin/audit-logs` returned 403. Password: `smDucE8tKDL8iH2eHfLGPYKu`
+
+**Demo admin** was not inserted. `npm run seed:admin` with `NODE_ENV=production` and `DATABASE_DRIVER=postgres` reached Neon as `neondb_owner` and failed with password authentication failed. The local `DATABASE_URL` does not match the rotated production password, so the README was not updated and nothing was committed.
+
+From `backend`, after `DATABASE_URL` in `backend/.env` is the current production connection string, run:
+
+```powershell
+$env:NODE_ENV = 'production'
+$env:DATABASE_DRIVER = 'postgres'
+$env:ADMIN_NAME = 'Reviewer Admin'
+$env:ADMIN_EMAIL = 'reviewer.admin@example.com'
+$env:ADMIN_PASSWORD = 'HCw7gbEZQRQeVV6h2uv7PcGd'
+npm run seed:admin
+Remove-Item Env:ADMIN_PASSWORD, Env:ADMIN_EMAIL, Env:ADMIN_NAME, Env:DATABASE_DRIVER, Env:NODE_ENV
+```
+
+That seed creates `reviewer.admin@example.com` only when the email is absent. It does not change any other account. Tell me when it prints `Created admin account`, and I will verify the admin login and permissions, then add both credentials to the README and push.
+
+### 710. USER
+
+<timestamp>Sunday, Dec 13, 2026, 7:03 PM (UTC+5:30)</timestamp>
+<user_query>
+I have updated the local backend/.env with the current production DATABASE_URL.
+
+Retry creating the dedicated reviewer admin using the existing admin seed mechanism.
+
+Verify both reviewer accounts on the live application and confirm their respective roles and permissions.
+
+Add the verified demo login credentials to README.md and push the changes with both AI co-author trailers.
+
+Do not modify existing accounts, events or bookings. Do not print or commit infrastructure secrets. Clear temporary seed environment variables after execution.
+</user_query>
+
+### 711. ASSISTANT
+
+The production database URL is updated, so I’ll seed only the new reviewer admin, then check both accounts on the live site before adding them to the README.
+
+### 712. ASSISTANT
+
+Both reviewer accounts work on the live site, and the credentials are on `main` as `ef68137fefd9d69eae4bd085d3c174382006ac15`.
+
+The admin seed created only `reviewer.admin@example.com` (id 4). Existing accounts, events, and bookings were left unchanged. The temporary seed variables were cleared afterward.
+
+| Account | Email | Password | Live check |
+|---|---|---|---|
+| Demo User | reviewer.user@example.com | `smDucE8tKDL8iH2eHfLGPYKu` | Role `user`. Event list 200. Admin audit log and event create 403. |
+| Demo Admin | reviewer.admin@example.com | `HCw7gbEZQRQeVV6h2uv7PcGd` | Role `admin`. Event list 200. Admin audit log 200. An empty event create was rejected with 400, so no event was saved. |
+
+`README.md` now has **Demo Login Credentials** directly under the live application link, including the note that this is a public assessment demo and that payments are simulated.
+
+### 713. USER
+
+<timestamp>Sunday, Dec 13, 2026, 7:10 PM (UTC+5:30)</timestamp>
+<user_query>
+Create prompts/ChatGPT-history.md and include the complete ChatGPT conversation share link that I provide.
+
+Document that ChatGPT was used for architecture planning, prompt preparation, TDD guidance, debugging suggestions and final review, while Cursor was used for actual implementation and testing.
+
+Do not summarize or modify the original conversation.
+
+Include all other ChatGPT assessment session links if applicable.
+
+Export the latest Cursor conversation history, perform the final credential audit, and commit and push with both AI co-author trailers.
+</user_query>
+
+### 714. ASSISTANT
+
+I’ll look for the ChatGPT share link you provided and for any other assessment session links, then export the latest Cursor history and audit it before committing.
+
+### 715. USER
+
+<timestamp>Sunday, Dec 13, 2026, 7:11 PM (UTC+5:30)</timestamp>
+<user_query>
+Create prompts/ChatGPT-history.md and include the complete ChatGPT conversation share link that I provide.
+
+Document that ChatGPT was used for architecture planning, prompt preparation, TDD guidance, debugging suggestions and final review, while Cursor was used for actual implementation and testing.
+
+Do not summarize or modify the original conversation.
+
+Include all other ChatGPT assessment session links if applicable.
+
+Export the latest Cursor conversation history, perform the final credential audit, and commit and push with both AI co-author trailers.
+
+https://chatgpt.com/share/6b1ea073-baf0-83ee-9932-c2343b427faf
+</user_query>
+
+### 716. ASSISTANT
+
+I’ll add the ChatGPT share link as given, look for any other assessment session links, then export the latest Cursor history and audit it before committing.
+
+### 717. USER
+
+<timestamp>Sunday, Dec 13, 2026, 7:13 PM (UTC+5:30)</timestamp>
+<user_query>
+Create prompts/ChatGPT-history.md and include the complete ChatGPT conversation share link that I provide.
+
+Document that ChatGPT was used for architecture planning, prompt preparation, TDD guidance, debugging suggestions and final review, while Cursor was used for actual implementation and testing.
+
+Do not summarize or modify the original conversation.
+
+Include all other ChatGPT assessment session links if applicable.
+
+Export the latest Cursor conversation history, perform the final credential audit, and commit and push with both AI co-author trailers.
+
+https://chatgpt.com/share/6b1ea073-baf0-83ee-9932-c2343b427faf
+</user_query>
+
+### 718. ASSISTANT
+
+I’ll add the ChatGPT share link as given, look for any other assessment session links, then export and audit the latest Cursor history before committing.
+
 ---
 
 ## Export stats
 
 - Compaction segments: 10
-- Transcript lines: 1907
-- Text messages exported: 691 (user=195, assistant=496)
-- Skipped/empty/tool-only lines: 1216
+- Transcript lines: 1996
+- Text messages exported: 718 (user=204, assistant=514)
+- Skipped/empty/tool-only lines: 1278
 - Source jsonl: <CURSOR_TRANSCRIPTS>/af050c0d-e1fa-42f8-bb62-e09096ed48dc/af050c0d-e1fa-42f8-bb62-e09096ed48dc.jsonl

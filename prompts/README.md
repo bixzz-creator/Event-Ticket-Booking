@@ -37,6 +37,7 @@ Nested subagents under the Phase 7 Task chat are in:
 |---|---|
 | `CHAT_HISTORY_MANIFEST.json` | Generated inventory of exported paths/sizes |
 | `CHAT_HISTORY_SECURITY_AUDIT.md` | Security audit report |
+| `ChatGPT-history.md` | ChatGPT share link for the assessment session. The conversation itself is not copied or rewritten |
 | `export-chat-history.mjs` | Rebuilds the main markdown exports from Cursor transcripts |
 | `package-conversation-history.mjs` | Backs up unredacted sources outside the repo and writes redacted copies here |
 | `redact-secrets.mjs` | Surgical redaction helper (loads needles from `backend/.env` + OS username) |
@@ -57,7 +58,7 @@ Long Cursor agent chats are **automatically compacted**. For the main chat:
 - Agent JSONL emphasizes message/tool-call text; some IDE-only bubble metadata / tool result payloads may be incomplete versus internal composer storage.
 - No first-party Cursor UI control was used that reconstructs a guaranteed complete uncompacted history.
 - Third-party `state.vscdb` readers exist but are **not** official Cursor export and were **not** used (to avoid inventing or altering history).
-- The assistant reply that packages this submission is written after the export, so that final reply is not inside the exported transcript.
+- The latest rebuild contains compaction segments `000`–`009` and 718 live transcript messages. The assistant reply that performs that rebuild is written after the export, so that final reply is not inside the exported transcript.
 
 ## What was preserved
 

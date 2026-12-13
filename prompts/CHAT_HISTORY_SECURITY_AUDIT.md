@@ -76,3 +76,13 @@ The custom-domain fixture in `frontend/src/test/auth.test.tsx` and `frontend/src
 ## Redaction method
 
 Surgical token replacement only via `redact-secrets.mjs`. Conversation wording, turn order, tool traces, and JSONL structure were not summarized, rewritten, shortened, or fabricated.
+
+## Final export pass
+
+Date: 2026-12-13, after the reviewer-account and ChatGPT-link turns.
+
+`CHAT_HISTORY_full.md` was rebuilt from compaction segments `000`–`009` and 718 live transcript messages (204 user, 514 assistant). Subagent and other-conversation JSONL files were redacted again from the transcript store. `prompts/ChatGPT-history.md` records the ChatGPT role split and the single share link. That file does not copy the ChatGPT conversation.
+
+A scan of `prompts/` after redaction found no Neon password tokens, compact JWTs, GitHub tokens, `neondb_owner` connection strings, Windows username, or absolute workspace paths. The domains named in this audit are the categories that were removed from the conversation text. Published demo-account passwords remain because they are the public reviewer credentials in `README.md`.
+
+The assistant reply that writes this final pass is produced after the export, so that reply is not inside the transcript. Curated compaction summaries remain lossy. No transcript before `segment_000` exists.

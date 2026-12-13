@@ -313,7 +313,7 @@ Files in `docs/screenshots/`:
 
 Cursor was the coding environment for this project. The Cursor agent wrote most of the later implementation, tests, browser checks, and this documentation from the requirements in the chat. I reviewed the direction of each change, including what not to build, and the agent was told to keep payments simulated, avoid production database changes, and not invent test results.
 
-ChatGPT was used as a second assistant during the assessment for planning and review. Git commits that include that help carry `Co-authored-by: ChatGPT <chatgpt@openai.com>` together with the Cursor trailer. This document does not invent a prompt-by-prompt ChatGPT transcript.
+ChatGPT was used for architecture planning, prompt preparation, TDD guidance, debugging suggestions, and final review. Cursor was used for implementation and testing. Git commits that include that help carry `Co-authored-by: ChatGPT <chatgpt@openai.com>` together with the Cursor trailer. The complete ChatGPT conversation is the share link in [prompts/ChatGPT-history.md](prompts/ChatGPT-history.md). This document does not copy or rewrite that conversation.
 
 AI output was checked against the repository. The 379-test figure is the `d4e6b57` run. The coverage table is the earlier `f0625f4` run and was not recomputed. Physical QR scanning was not treated as verified just because a QR image was generated.
 
