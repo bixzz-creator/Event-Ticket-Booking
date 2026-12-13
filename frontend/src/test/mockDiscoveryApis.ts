@@ -9,7 +9,10 @@ export function isDiscoveryOrActivityUrl(url: string): boolean {
   return (
     url.includes('/api/discovery/') ||
     url.includes('/api/me/') ||
-    url.includes('/api/events/browse')
+    url.includes('/api/events/browse') ||
+    (url.includes('/api/events/') && url.includes('/seats')) ||
+    (url.includes('/api/events/') && url.includes('/categories')) ||
+    url.includes('/api/checkout/')
   );
 }
 

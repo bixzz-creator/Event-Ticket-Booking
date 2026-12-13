@@ -21,6 +21,7 @@ const DETAIL_COLUMNS = `
   e.available_seats,
   e.cover_image_url,
   e.is_featured,
+  e.seating_mode,
   e.description,
   e.gallery_images,
   e.organizer_name,
@@ -55,7 +56,7 @@ export async function listRelatedEvents(
   const result = await db.query<DiscoveryEventRow>(
     `SELECT
        e.id, e.event_code, e.name, e.venue, e.city, e.category, e.event_date_time,
-       e.ticket_price, e.available_seats, e.cover_image_url, e.is_featured
+       e.ticket_price, e.available_seats, e.cover_image_url, e.is_featured, e.seating_mode
      FROM events e
      WHERE e.id != $1
        AND e.event_date_time > $2

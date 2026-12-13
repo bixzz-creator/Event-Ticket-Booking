@@ -13,6 +13,7 @@ export interface DiscoveryEvent {
   isSoldOut: boolean;
   isLimitedAvailability: boolean;
   isFree: boolean;
+  seatingMode?: 'ga' | 'reserved';
 }
 
 export interface DiscoveryFeeds {

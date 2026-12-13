@@ -20,7 +20,8 @@ const DISCOVERY_COLUMNS = `
   e.ticket_price,
   e.available_seats,
   e.cover_image_url,
-  e.is_featured
+  e.is_featured,
+  e.seating_mode
 `;
 
 function mapRows(rows: DiscoveryEventRow[]): DiscoveryEventSummary[] {

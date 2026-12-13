@@ -9,6 +9,7 @@ export interface EventRecord {
   eventDateTime: string;
   ticketPrice: number;
   availableSeats: number;
+  seatingMode: 'ga' | 'reserved';
 }
 
 export interface EventInput {
@@ -40,10 +41,11 @@ interface EventDbRow {
   event_date_time: string;
   ticket_price: number;
   available_seats: number;
+  seating_mode?: string;
 }
 
 const EVENT_COLUMNS =
-  'id, event_code, name, venue, category, event_date_time, ticket_price, available_seats';
+  'id, event_code, name, venue, category, event_date_time, ticket_price, available_seats, seating_mode';
 
 function mapEventRow(row: EventDbRow): EventRecord {
   return {
@@ -55,6 +57,7 @@ function mapEventRow(row: EventDbRow): EventRecord {
     eventDateTime: row.event_date_time,
     ticketPrice: row.ticket_price,
     availableSeats: row.available_seats,
+    seatingMode: row.seating_mode === 'reserved' ? 'reserved' : 'ga',
   };
 }
 

@@ -1,3 +1,5 @@
+export type SeatingMode = 'ga' | 'reserved';
+
 export interface EventItem {
   id: number;
   eventCode: string;
@@ -7,6 +9,8 @@ export interface EventItem {
   eventDateTime: string;
   ticketPrice: number;
   availableSeats: number;
+  /** Present when returned by newer APIs; defaults to general admission. */
+  seatingMode?: SeatingMode;
 }
 
 export interface EventPayload {

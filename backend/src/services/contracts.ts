@@ -46,6 +46,7 @@ export interface DiscoveryEventSummary {
   isSoldOut: boolean;
   isLimitedAvailability: boolean;
   isFree: boolean;
+  seatingMode: 'ga' | 'reserved';
 }
 
 export interface PaginatedResult<T> {

@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, CalendarX2, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { BookingModal } from '../components/BookingModal';
 import { Button } from '../components/Button';
 import { DiscoveryRail } from '../components/DiscoveryRail';
@@ -26,6 +26,7 @@ import {
   removeWishlistApi,
 } from '../services/discoveryApi';
 import { getUpcomingEventsApi, searchEventsApi } from '../services/eventsApi';
+import { getEventSeatsApi } from '../services/seatingApi';
 import {
   BrowseResponse,
   DiscoveryEvent,
@@ -99,6 +100,7 @@ export function EventsPage() {
   const prefersReducedMotion = useReducedMotion();
   const { user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const locationState = (location.state ?? null) as EventsLocationState | null;
 
   const eventsSectionRef = useRef<HTMLDivElement | null>(null);
@@ -126,6 +128,33 @@ export function EventsPage() {
     locationState?.justLoggedIn && user?.name
       ? `Welcome back, ${user.name}. Ready for your next live event?`
       : null
+  );
+
+  const handleBookClick = useCallback(
+    async (event: EventItem) => {
+      if (event.seatingMode === 'reserved') {
+        navigate(`/events/${event.id}/select-seats`);
+        return;
+      }
+
+      if (event.seatingMode === 'ga') {
+        setSelectedEvent(event);
+        return;
+      }
+
+      try {
+        const layout = await getEventSeatsApi(event.id);
+        if (layout.seatingMode === 'reserved' && layout.seats.length > 0) {
+          navigate(`/events/${event.id}/select-seats`);
+          return;
+        }
+      } catch {
+        // Fall back to the original GA booking modal.
+      }
+
+      setSelectedEvent(event);
+    },
+    [navigate]
   );
 
   const runEventsRequest = useCallback(
@@ -396,7 +425,7 @@ export function EventsPage() {
           events={feeds.featured}
           wishlistIds={wishlistIds}
           onToggleWishlist={handleToggleWishlist}
-          onBookClick={setSelectedEvent}
+          onBookClick={(event) => void handleBookClick(event)}
         />
         <DiscoveryRail
           title="Trending"
@@ -404,7 +433,7 @@ export function EventsPage() {
           events={feeds.trending}
           wishlistIds={wishlistIds}
           onToggleWishlist={handleToggleWishlist}
-          onBookClick={setSelectedEvent}
+          onBookClick={(event) => void handleBookClick(event)}
         />
         <DiscoveryRail
           title="Recommended"
@@ -412,7 +441,7 @@ export function EventsPage() {
           events={feeds.recommended}
           wishlistIds={wishlistIds}
           onToggleWishlist={handleToggleWishlist}
-          onBookClick={setSelectedEvent}
+          onBookClick={(event) => void handleBookClick(event)}
         />
 
         <section className="surface-card space-y-4 p-4 sm:p-6" aria-label="Discovery controls">
@@ -626,7 +655,7 @@ export function EventsPage() {
                         <EventCard
                           event={discoveryToEventItem(event)}
                           index={index}
-                          onBookClick={(chosenEvent) => setSelectedEvent(chosenEvent)}
+                          onBookClick={(chosenEvent) => void handleBookClick(chosenEvent)}
                         />
                       </div>
                     ))
@@ -635,7 +664,7 @@ export function EventsPage() {
                         key={event.id}
                         event={event}
                         index={index}
-                        onBookClick={(chosenEvent) => setSelectedEvent(chosenEvent)}
+                        onBookClick={(chosenEvent) => void handleBookClick(chosenEvent)}
                       />
                     ))}
               </div>
@@ -662,7 +691,7 @@ export function EventsPage() {
             events={feeds.free}
             wishlistIds={wishlistIds}
             onToggleWishlist={handleToggleWishlist}
-            onBookClick={setSelectedEvent}
+            onBookClick={(event) => void handleBookClick(event)}
           />
         )}
       </div>

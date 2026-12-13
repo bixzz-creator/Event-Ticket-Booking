@@ -42,6 +42,7 @@ export interface DiscoveryEventRow {
   available_seats: number;
   cover_image_url: string | null;
   is_featured: number | boolean;
+  seating_mode?: string | null;
 }
 
 export function mapDiscoveryRow(row: DiscoveryEventRow): DiscoveryEventSummary {
@@ -65,6 +66,7 @@ export function mapDiscoveryRow(row: DiscoveryEventRow): DiscoveryEventSummary {
     isLimitedAvailability:
       availableSeats > 0 && availableSeats <= LIMITED_AVAILABILITY_THRESHOLD,
     isFree: ticketPrice === 0,
+    seatingMode: row.seating_mode === 'reserved' ? 'reserved' : 'ga',
   };
 }
 

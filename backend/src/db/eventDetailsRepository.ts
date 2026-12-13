@@ -21,6 +21,7 @@ const DETAIL_COLUMNS = `
   e.available_seats,
   e.cover_image_url,
   e.is_featured,
+  e.seating_mode,
   e.description,
   e.gallery_images,
   e.organizer_name,

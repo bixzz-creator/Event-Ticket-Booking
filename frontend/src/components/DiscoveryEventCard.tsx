@@ -25,6 +25,7 @@ function toEventItem(event: DiscoveryEvent): EventItem {
     eventDateTime: event.eventDateTime,
     ticketPrice: event.ticketPrice,
     availableSeats: event.availableSeats,
+    seatingMode: event.seatingMode,
   };
 }
 
