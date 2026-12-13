@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import {
+  countNonDiscoveryCalls,
+  discoveryActivityResponse,
+  nonDiscoveryCalls,
+} from './mockDiscoveryApis';
 
 const { confettiMock, confettiResetMock } = vi.hoisted(() => ({
   confettiMock: vi.fn(),
@@ -62,14 +67,26 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
     vi.unstubAllGlobals();
   });
 
+  function queueAssessment(...responses: Array<Response | Promise<Response>>) {
+    let index = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      if (index >= responses.length) {
+        throw new Error('Unexpected non-discovery fetch: ' + url);
+      }
+      return responses[index++];
+    });
+  }
+
+
   it('triggers dual-sided confetti strictly once on confirmed booking and shows ticket reveal', async () => {
     const user = userEvent.setup();
     seedUser();
 
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockResolvedValueOnce(
-        createJsonResponse(
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse(
           {
             booking: {
               id: 777,
@@ -82,13 +99,10 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
             },
           },
           201
-        )
-      )
-      .mockResolvedValueOnce(
-        createJsonResponse({
+        ),
+      createJsonResponse({
           events: [{ ...sampleEvents[0], availableSeats: 2 }],
-        })
-      );
+        }));
 
     const { unmount } = render(
       <MemoryRouter initialEntries={['/events']}>
@@ -128,11 +142,8 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
     const user = userEvent.setup();
     seedUser();
 
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockResolvedValueOnce(
-        createJsonResponse({ error: 'Not enough available seats for this event' }, 409)
-      );
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ error: 'Not enough available seats for this event' }, 409));
 
     render(
       <MemoryRouter initialEntries={['/events']}>
@@ -172,12 +183,9 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
       eventDateTime: '2027-07-15T19:30:00.000Z',
     };
 
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ bookings: [mockBooking] }))
-      .mockResolvedValueOnce(createJsonResponse({ booking: { ...mockBooking, status: 'cancelled' } }))
-      .mockResolvedValueOnce(
-        createJsonResponse({ bookings: [{ ...mockBooking, status: 'cancelled' }] })
-      );
+    queueAssessment(createJsonResponse({ bookings: [mockBooking] }),
+      createJsonResponse({ booking: { ...mockBooking, status: 'cancelled' } }),
+      createJsonResponse({ bookings: [{ ...mockBooking, status: 'cancelled' }] }));
 
     render(
       <MemoryRouter initialEntries={['/bookings']}>
@@ -220,9 +228,8 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
 
     // 2. Landing hero 3D background across all 10 categories + quick category chip search
     seedUser();
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ events: sampleEvents }));
 
     render(
       <MemoryRouter initialEntries={['/events']}>
@@ -238,9 +245,11 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
     // Quick category filter chip searches backend with category parameter
     await user.click(screen.getByRole('button', { name: /technology & ai/i }));
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(countNonDiscoveryCalls(fetchMock)).toBe(2);
     });
-    expect(String(fetchMock.mock.calls[1][0])).toContain('/api/events/search?category=Technology');
+    expect(String(nonDiscoveryCalls(fetchMock)[1][0])).toContain(
+      '/api/events/search?category=Technology'
+    );
   });
 
   it('renders the full-width category marquee above the footer with accessible pause control and no Typography & Media footer column', async () => {

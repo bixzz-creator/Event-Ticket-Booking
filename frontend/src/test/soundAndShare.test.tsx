@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import { discoveryActivityResponse } from './mockDiscoveryApis';
 import {
   isCelebrationSoundMuted,
   playPartyPopperSound,
@@ -117,6 +118,20 @@ describe('Booking Celebration Sound & Preferences', () => {
     vi.unstubAllGlobals();
   });
 
+  function queueAssessment(...responses: Array<Response | Promise<Response>>) {
+    let index = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      if (index >= responses.length) {
+        throw new Error('Unexpected non-discovery fetch: ' + url);
+      }
+      return responses[index++];
+    });
+  }
+
+
   it('persists mute preferences and respects mute when playing party popper sound', () => {
     const { MockAudioContext, startMock } = createMockAudioContext();
     vi.stubGlobal('AudioContext', MockAudioContext);
@@ -138,13 +153,9 @@ describe('Booking Celebration Sound & Preferences', () => {
     vi.stubGlobal('AudioContext', MockAudioContext);
     seedUser();
 
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockResolvedValueOnce(
-        createJsonResponse({ error: 'Not enough available seats' }, 409)
-      )
-      .mockResolvedValueOnce(
-        createJsonResponse(
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ error: 'Not enough available seats' }, 409),
+      createJsonResponse(
           {
             booking: {
               id: 501,
@@ -157,11 +168,8 @@ describe('Booking Celebration Sound & Preferences', () => {
             },
           },
           201
-        )
-      )
-      .mockResolvedValueOnce(
-        createJsonResponse({ events: [{ ...sampleEvents[0], availableSeats: 4 }] })
-      );
+        ),
+      createJsonResponse({ events: [{ ...sampleEvents[0], availableSeats: 4 }] }));
 
     render(
       <MemoryRouter initialEntries={['/events']}>
@@ -211,6 +219,19 @@ describe('Ticket Sharing, Souvenir Summary & Sensitive Data Protection', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
+
+  function queueAssessment(...responses: Array<Response | Promise<Response>>) {
+    let index = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      if (index >= responses.length) {
+        throw new Error('Unexpected non-discovery fetch: ' + url);
+      }
+      return responses[index++];
+    });
+  }
 
   it('builds sanitized souvenir text and WhatsApp share URL without exposing private data', () => {
     const text = buildShareableTicketText({
@@ -308,7 +329,7 @@ describe('Ticket Sharing, Souvenir Summary & Sensitive Data Protection', () => {
       },
     ];
 
-    fetchMock.mockResolvedValueOnce(createJsonResponse({ bookings }));
+    queueAssessment(createJsonResponse({ bookings }));
 
     render(
       <MemoryRouter initialEntries={['/bookings']}>

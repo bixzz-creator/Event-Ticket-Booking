@@ -3,13 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
-
-function createJsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
+import { createJsonResponse, discoveryActivityResponse } from './mockDiscoveryApis';
 
 function seedAuthenticatedSession(user: {
   id: number;
@@ -33,6 +27,20 @@ describe('EventHub authentication pages and navigation', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
+
+  function queueAssessment(...responses: Array<Response | Promise<Response>>) {
+    let index = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      if (index >= responses.length) {
+        throw new Error('Unexpected non-discovery fetch: ' + url);
+      }
+      return responses[index++];
+    });
+  }
+
 
   function renderAt(initialPath: string) {
     return render(
@@ -83,8 +91,7 @@ describe('EventHub authentication pages and navigation', () => {
 
     it('submits valid registration data to the API and redirects to login', async () => {
       const user = userEvent.setup();
-      fetchMock.mockResolvedValueOnce(
-        createJsonResponse(
+      queueAssessment(createJsonResponse(
           {
             user: {
               id: 1,
@@ -94,8 +101,7 @@ describe('EventHub authentication pages and navigation', () => {
             },
           },
           201
-        )
-      );
+        ));
 
       renderAt('/register');
 
@@ -131,9 +137,7 @@ describe('EventHub authentication pages and navigation', () => {
 
     it('logs in successfully, saves session, and navigates to events page', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(
-          createJsonResponse({
+      queueAssessment(createJsonResponse({
             token: 'valid-jwt-token',
             user: {
               id: 1,
@@ -141,9 +145,8 @@ describe('EventHub authentication pages and navigation', () => {
               email: 'alice@example.com',
               role: 'user',
             },
-          })
-        )
-        .mockResolvedValueOnce(createJsonResponse({ events: [] }));
+          }),
+      createJsonResponse({ events: [] }));
 
       renderAt('/login');
 
@@ -161,9 +164,7 @@ describe('EventHub authentication pages and navigation', () => {
 
     it('shows an error message on failed login and stays on login page', async () => {
       const user = userEvent.setup();
-      fetchMock.mockResolvedValueOnce(
-        createJsonResponse({ error: 'Invalid email or password' }, 401)
-      );
+      queueAssessment(createJsonResponse({ error: 'Invalid email or password' }, 401));
 
       renderAt('/login');
 
@@ -186,7 +187,7 @@ describe('EventHub authentication pages and navigation', () => {
         email: 'alice@example.com',
         role: 'user',
       });
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: [] }));
+      queueAssessment(createJsonResponse({ events: [] }));
 
       renderAt('/events');
 
@@ -218,7 +219,12 @@ describe('EventHub authentication pages and navigation', () => {
         email: 'user@example.com',
         role: 'user',
       });
-      fetchMock.mockResolvedValue(createJsonResponse({ events: [] }));
+      fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const discovery = discoveryActivityResponse(url);
+        if (discovery) return discovery;
+        return createJsonResponse({ events: [] });
+      });
 
       renderAt('/admin');
 
@@ -235,7 +241,12 @@ describe('EventHub authentication pages and navigation', () => {
         email: 'admin@example.com',
         role: 'admin',
       });
-      fetchMock.mockResolvedValue(createJsonResponse({ events: [] }));
+      fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const discovery = discoveryActivityResponse(url);
+        if (discovery) return discovery;
+        return createJsonResponse({ events: [] });
+      });
 
       renderAt('/admin');
 

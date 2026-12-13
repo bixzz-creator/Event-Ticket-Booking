@@ -176,7 +176,9 @@ export function EventDetailsPage() {
         <EventImage
           src={coverSrc}
           alt={event.name}
-          fallbackGradient={media?.fallbackGradient}
+          fallbackGradient={
+            media?.fallbackGradient ?? 'from-[#0D5C63] via-[#121316] to-[#121316]'
+          }
           className="h-full w-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#121316]/80 via-[#121316]/25 to-transparent" />
@@ -213,6 +215,10 @@ export function EventDetailsPage() {
                     key={image}
                     src={image}
                     alt={`${event.name} gallery`}
+                    fallbackGradient={
+                      media?.fallbackGradient ??
+                      'from-[#0D5C63] via-[#121316] to-[#121316]'
+                    }
                     className="h-36 w-full rounded-[5px] border-[1.5px] border-[#121316] object-cover"
                   />
                 ))}

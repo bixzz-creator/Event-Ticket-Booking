@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import {
+  countNonDiscoveryCalls,
+  discoveryActivityResponse,
+  nonDiscoveryCalls,
+} from './mockDiscoveryApis';
 
 interface MockEvent {
   id: number;
@@ -82,6 +87,20 @@ describe('EventHub Ticket Booking Modal Flow', () => {
     vi.unstubAllGlobals();
   });
 
+  function queueAssessment(...responses: Array<Response | Promise<Response>>) {
+    let index = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      if (index >= responses.length) {
+        throw new Error('Unexpected non-discovery fetch: ' + url);
+      }
+      return responses[index++];
+    });
+  }
+
+
   function renderEventsPage() {
     return render(
       <MemoryRouter initialEntries={['/events']}>
@@ -102,7 +121,7 @@ describe('EventHub Ticket Booking Modal Flow', () => {
 
   it('opens a booking modal with the selected event details and default quantity of 1', async () => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+    queueAssessment(createJsonResponse({ events: sampleEvents }));
 
     const dialog = await openBookingModalForFirstEvent(user);
 
@@ -118,7 +137,7 @@ describe('EventHub Ticket Booking Modal Flow', () => {
 
   it('lets users increase and decrease ticket quantity and automatically updates the total price', async () => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+    queueAssessment(createJsonResponse({ events: sampleEvents }));
 
     const dialog = await openBookingModalForFirstEvent(user);
     const quantityInput = within(dialog).getByLabelText(/ticket quantity/i);
@@ -145,7 +164,7 @@ describe('EventHub Ticket Booking Modal Flow', () => {
 
   it('validates that ticket quantity is a positive whole number and cannot exceed available seats', async () => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+    queueAssessment(createJsonResponse({ events: sampleEvents }));
 
     const dialog = await openBookingModalForFirstEvent(user);
     const quantityInput = within(dialog).getByLabelText(/ticket quantity/i);
@@ -158,14 +177,14 @@ describe('EventHub Ticket Booking Modal Flow', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
       /positive whole number|at least 1/i
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
     // Non-integer decimal is invalid
     await user.clear(quantityInput);
     await user.type(quantityInput, '1.5');
     await user.click(confirmBtn);
     expect(within(dialog).getByRole('alert')).toHaveTextContent(/whole number/i);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
 
     // Exceeding available seats (4) is invalid
     await user.clear(quantityInput);
@@ -174,15 +193,13 @@ describe('EventHub Ticket Booking Modal Flow', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
       /cannot exceed|available seats|only 4/i
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
   });
 
   it('sends a POST request to /api/events/:id/book with tickets and JWT token on confirm', async () => {
     const user = userEvent.setup();
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockResolvedValueOnce(
-        createJsonResponse(
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse(
           {
             booking: {
               id: 101,
@@ -195,17 +212,14 @@ describe('EventHub Ticket Booking Modal Flow', () => {
             },
           },
           201
-        )
-      )
-      .mockResolvedValueOnce(
-        createJsonResponse({
+        ),
+      createJsonResponse({
           events: [
             { ...sampleEvents[0], availableSeats: 2 },
             sampleEvents[1],
             sampleEvents[2],
           ],
-        })
-      );
+        }));
 
     const dialog = await openBookingModalForFirstEvent(user);
     await user.click(within(dialog).getByRole('button', { name: /increase quantity/i }));
@@ -230,22 +244,17 @@ describe('EventHub Ticket Booking Modal Flow', () => {
     const user = userEvent.setup();
     let resolveBooking!: (value: Response) => void;
 
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockReturnValueOnce(
-        new Promise<Response>((resolve) => {
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      new Promise<Response>((resolve) => {
           resolveBooking = resolve;
-        })
-      )
-      .mockResolvedValueOnce(
-        createJsonResponse({
+        }),
+      createJsonResponse({
           events: [
             { ...sampleEvents[0], availableSeats: 3 },
             sampleEvents[1],
             sampleEvents[2],
           ],
-        })
-      );
+        }));
 
     const dialog = await openBookingModalForFirstEvent(user);
     const confirmBtn = within(dialog).getByRole('button', { name: /confirm booking/i });
@@ -282,10 +291,8 @@ describe('EventHub Ticket Booking Modal Flow', () => {
 
   it('shows a confirmation message and refreshes available seats from the backend after booking', async () => {
     const user = userEvent.setup();
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockResolvedValueOnce(
-        createJsonResponse(
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse(
           {
             booking: {
               id: 103,
@@ -298,17 +305,14 @@ describe('EventHub Ticket Booking Modal Flow', () => {
             },
           },
           201
-        )
-      )
-      .mockResolvedValueOnce(
-        createJsonResponse({
+        ),
+      createJsonResponse({
           events: [
             { ...sampleEvents[0], availableSeats: 2 },
             sampleEvents[1],
             sampleEvents[2],
           ],
-        })
-      );
+        }));
 
     const dialog = await openBookingModalForFirstEvent(user);
     await user.click(within(dialog).getByRole('button', { name: /increase quantity/i }));
@@ -322,17 +326,15 @@ describe('EventHub Ticket Booking Modal Flow', () => {
     });
 
     // Ensure seats were refreshed from backend GET /api/events
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock.mock.calls[2][0]).toBe('/api/events');
+    const assessmentCalls = nonDiscoveryCalls(fetchMock);
+    expect(assessmentCalls).toHaveLength(3);
+    expect(assessmentCalls[2][0]).toBe('/api/events');
   });
 
   it('displays the backend error on failed booking without changing available seats locally', async () => {
     const user = userEvent.setup();
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockResolvedValueOnce(
-        createJsonResponse({ error: 'Not enough available seats for this event' }, 409)
-      );
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse({ error: 'Not enough available seats for this event' }, 409));
 
     const dialog = await openBookingModalForFirstEvent(user);
     await user.click(within(dialog).getByRole('button', { name: /confirm booking/i }));
@@ -343,23 +345,23 @@ describe('EventHub Ticket Booking Modal Flow', () => {
 
     const card = screen.getByTestId('event-card-1');
     expect(within(card).getByText(/4 seats left/i)).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(countNonDiscoveryCalls(fetchMock)).toBe(2);
   });
 
   it('allows users to close the modal without booking', async () => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+    queueAssessment(createJsonResponse({ events: sampleEvents }));
 
     const dialog = await openBookingModalForFirstEvent(user);
     await user.click(within(dialog).getByRole('button', { name: /cancel|close/i }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
   });
 
   it('prevents booking sold-out and started events', async () => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+    queueAssessment(createJsonResponse({ events: sampleEvents }));
 
     renderEventsPage();
     await screen.findByText('Neon Skyline Concert');
@@ -378,15 +380,13 @@ describe('EventHub Ticket Booking Modal Flow', () => {
     await user.click(startedButton);
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(countNonDiscoveryCalls(fetchMock)).toBe(1);
   });
 
   it('renders a compact confirmation panel with YOU\'RE IN!, ticket stub, side-by-side share/save, and dismiss control', async () => {
     const user = userEvent.setup();
-    fetchMock
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-      .mockResolvedValueOnce(
-        createJsonResponse(
+    queueAssessment(createJsonResponse({ events: sampleEvents }),
+      createJsonResponse(
           {
             booking: {
               id: 555,
@@ -399,9 +399,8 @@ describe('EventHub Ticket Booking Modal Flow', () => {
             },
           },
           201
-        )
-      )
-      .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+        ),
+      createJsonResponse({ events: sampleEvents }));
 
     const dialog = await openBookingModalForFirstEvent(user);
     await user.click(within(dialog).getByRole('button', { name: /confirm booking/i }));
