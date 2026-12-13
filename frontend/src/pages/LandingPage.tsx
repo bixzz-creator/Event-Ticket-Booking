@@ -1,11 +1,23 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight, Compass, Sparkles, Ticket, TicketCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CategoryMarquee } from '../components/CategoryMarquee';
 import { DisplayHeading } from '../components/DisplayHeading';
 import { EventImage } from '../components/EventImage';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../services/api';
+import { DiscoveryEvent } from '../types/discovery';
+import { formatTicketPrice } from '../utils/currency';
 import { getEventMedia } from '../utils/eventMedia';
+
+interface PublicHighlights {
+  featured: DiscoveryEvent[];
+  trending: DiscoveryEvent[];
+  upcoming: DiscoveryEvent[];
+  categories: string[];
+  cities: string[];
+}
 
 const FEATURED_CATEGORIES = [
   {
@@ -119,6 +131,7 @@ function FloatingTicketStub({
 export function LandingPage() {
   const { isAuthenticated } = useAuth();
   const prefersReducedMotion = useReducedMotion();
+  const [highlights, setHighlights] = useState<PublicHighlights | null>(null);
 
   const exploreDestination = isAuthenticated ? '/events' : '/login';
   const secondaryDestination = isAuthenticated ? '/bookings' : '/register';
@@ -127,6 +140,28 @@ export function LandingPage() {
   const concertMedia = getEventMedia('Music');
   const stadiumMedia = getEventMedia('Sports');
   const theaterMedia = getEventMedia('Theater');
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await apiRequest<PublicHighlights>('/api/discovery/public-highlights', {
+          method: 'GET',
+          auth: false,
+        });
+        if (!cancelled) {
+          setHighlights(data);
+        }
+      } catch {
+        if (!cancelled) {
+          setHighlights(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <main data-testid="landing-page" className="w-full overflow-x-clip bg-[#F7F3EC] text-[#121316]">
@@ -306,6 +341,78 @@ export function LandingPage() {
          =================================================================== */}
       <CategoryMarquee />
 
+      {highlights &&
+        ((highlights.featured?.length ?? 0) > 0 || (highlights.trending?.length ?? 0) > 0) && (
+        <section className="mx-auto max-w-7xl space-y-10 px-4 py-12 sm:px-6 lg:px-8">
+          {(highlights.featured?.length ?? 0) > 0 && (
+            <div className="space-y-4">
+              <DisplayHeading as="h2" size="section" highlight="Showcase">
+                Featured
+              </DisplayHeading>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {(highlights.featured ?? []).slice(0, 3).map((event) => (
+                  <Link
+                    key={event.id}
+                    to={isAuthenticated ? `/events/${event.id}` : '/login'}
+                    className="surface-card block overflow-hidden p-4 transition hover:-translate-y-0.5"
+                  >
+                    <p className="text-xs font-semibold uppercase text-[#0D5C63]">
+                      {event.city || event.category}
+                    </p>
+                    <p className="font-hero mt-1 text-2xl uppercase leading-none">{event.name}</p>
+                    <p className="mt-2 text-sm text-[#555861]">
+                      {formatTicketPrice(event.ticketPrice)} · {event.venue}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(highlights.trending?.length ?? 0) > 0 && (
+            <div className="space-y-4">
+              <DisplayHeading as="h2" size="section" highlight="Now">
+                Trending
+              </DisplayHeading>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {(highlights.trending ?? []).slice(0, 3).map((event) => (
+                  <Link
+                    key={event.id}
+                    to={isAuthenticated ? `/events/${event.id}` : '/login'}
+                    className="surface-card block p-4 transition hover:-translate-y-0.5"
+                  >
+                    <p className="font-hero text-xl uppercase leading-none">{event.name}</p>
+                    <p className="mt-2 text-sm text-[#555861]">
+                      {event.city || 'India'} · {event.category}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(highlights.upcoming?.length ?? 0) > 0 && (
+            <div className="space-y-4">
+              <DisplayHeading as="h2" size="section" highlight="Soon">
+                Upcoming
+              </DisplayHeading>
+              <div className="flex gap-3 overflow-x-auto pb-1">
+                {(highlights.upcoming ?? []).slice(0, 6).map((event) => (
+                  <Link
+                    key={event.id}
+                    to={isAuthenticated ? `/events/${event.id}` : '/login'}
+                    className="min-w-[220px] rounded-[5px] border-[1.5px] border-[#121316] bg-[#FFFCF7] p-3 shadow-[3px_3px_0_#121316]"
+                  >
+                    <p className="font-semibold">{event.name}</p>
+                    <p className="mt-1 text-xs text-[#555861]">{event.city}</p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* ===================================================================
           CATEGORY PHOTOGRAPHY SHOWCASE
          =================================================================== */}
@@ -318,15 +425,12 @@ export function LandingPage() {
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0D5C63]">
               Curated Live Experiences
             </p>
-            <DisplayHeading
-              as="h2"
+            <h2
               id="landing-categories-heading"
-              size="page"
-              highlight="Category"
-              className="mt-1.5"
+              className="font-hero mt-1.5 text-3xl uppercase tracking-tight text-[#121316] sm:text-4xl"
             >
-              Explore By
-            </DisplayHeading>
+              Explore by category
+            </h2>
           </div>
 
           <Link
@@ -392,6 +496,25 @@ export function LandingPage() {
           })}
         </div>
       </section>
+
+      {(highlights?.cities?.length ?? 0) > 0 && (
+        <section className="mx-auto max-w-7xl px-4 pb-14 sm:px-6 lg:px-8">
+          <h2 className="font-hero text-3xl uppercase tracking-tight text-[#121316] sm:text-4xl">
+            Explore by city
+          </h2>
+          <div className="mt-5 flex flex-wrap gap-3">
+            {(highlights?.cities ?? []).map((city) => (
+              <Link
+                key={city}
+                to={isAuthenticated ? '/events' : '/login'}
+                className="rounded-[5px] border-[1.5px] border-[#121316] bg-[#FFFCF7] px-4 py-2 text-sm font-semibold shadow-[3px_3px_0_#121316]"
+              >
+                {city}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ===================================================================
           HOW IT WORKS — DISCOVER · BOOK · EXPERIENCE

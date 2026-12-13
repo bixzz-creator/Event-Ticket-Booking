@@ -1,10 +1,11 @@
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import {
   browseEvents,
   getDiscoveryFeeds,
   listDiscoveryCities,
   listSearchSuggestions,
 } from '../db/discoveryRepository';
+import { getPublicHighlights } from '../db/publicHighlightsRepository';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import type { BrowseFilters, DiscoverySort } from '../services/discoveryShared';
 
@@ -22,6 +23,11 @@ function parseOptionalNumber(value: unknown): number | undefined {
   }
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+export function getPublicHighlightsHandler(_req: Request, res: Response): void {
+  const highlights = getPublicHighlights(new Date().toISOString());
+  res.status(200).json(highlights);
 }
 
 export function getDiscoveryFeedsHandler(req: AuthenticatedRequest, res: Response): void {

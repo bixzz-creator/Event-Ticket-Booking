@@ -98,7 +98,7 @@ describe('Landing page public highlights', () => {
     expect(screen.getByText(/delhi comedy circuit/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /explore by category/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /explore by city/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /create account|register/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /log in|login|sign in/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /create account|register/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /log in|login|sign in/i }).length).toBeGreaterThan(0);
   });
 });

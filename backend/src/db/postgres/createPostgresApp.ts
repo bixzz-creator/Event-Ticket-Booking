@@ -22,6 +22,7 @@ import {
   getEventCalendarIcs,
   getEventDetailsPayload,
 } from './eventDetailsRepository';
+import { getPublicHighlights } from './publicHighlightsRepository';
 import {
   addSearchHistory,
   addToWishlist,
@@ -465,6 +466,14 @@ export function createPostgresApp(pool?: Pool): Express {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : undefined;
   }
+
+  app.get(
+    '/api/discovery/public-highlights',
+    asyncHandler(async (_req, res) => {
+      const highlights = await getPublicHighlights(activePool, new Date().toISOString());
+      res.status(200).json(highlights);
+    })
+  );
 
   app.get(
     '/api/discovery/feeds',

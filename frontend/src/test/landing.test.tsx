@@ -33,6 +33,33 @@ describe('Public landing page and root routing regression suite', () => {
     localStorage.clear();
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/discovery/public-highlights')) {
+        return createJsonResponse({
+          featured: [],
+          trending: [],
+          upcoming: [],
+          categories: [],
+          cities: [],
+        });
+      }
+      if (url.includes('/api/events') || url.includes('/api/me/') || url.includes('/api/discovery/')) {
+        return createJsonResponse({
+          events: [],
+          items: [],
+          featured: [],
+          trending: [],
+          popular: [],
+          upcoming: [],
+          recommended: [],
+          free: [],
+          cities: [],
+          suggestions: [],
+        });
+      }
+      return createJsonResponse({ error: `Unhandled ${url}` }, 500);
+    });
   });
 
   afterEach(() => {
@@ -58,7 +85,10 @@ describe('Public landing page and root routing regression suite', () => {
     expect(heroHeading).toHaveTextContent(/your events/i);
     expect(heroHeading).toHaveTextContent(/moments/i);
     expect(screen.queryByRole('heading', { name: /account login/i })).not.toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/discovery/public-highlights',
+      expect.objectContaining({ method: 'GET' })
+    );
   });
 
   it('stays on "/" across a fresh reload / incognito session with empty storage', () => {
