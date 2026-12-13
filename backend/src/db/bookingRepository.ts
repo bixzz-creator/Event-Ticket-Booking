@@ -140,6 +140,9 @@ export interface BookingWithEventRecord extends BookingRecord {
   venue: string;
   category: string;
   eventDateTime: string;
+  coverImageUrl: string | null;
+  paymentSource: 'demo' | 'direct';
+  refund: { status: string; amount: number } | null;
 }
 
 interface BookingWithEventDetailsRow extends BookingDbRow {
@@ -148,6 +151,10 @@ interface BookingWithEventDetailsRow extends BookingDbRow {
   venue: string;
   category: string;
   event_date_time: string;
+  cover_image_url: string | null;
+  refund_status: string | null;
+  refund_amount: number | null;
+  demo_payment_count: number;
 }
 
 export function listBookingsByUserId(userId: number): BookingWithEventRecord[] {
@@ -155,7 +162,11 @@ export function listBookingsByUserId(userId: number): BookingWithEventRecord[] {
   const rows = db
     .prepare(
       `SELECT b.id, b.user_id, b.event_id, b.ticket_count, b.total_price, b.booking_date, b.status,
-              e.event_code, e.name AS event_name, e.venue, e.category, e.event_date_time
+              e.event_code, e.name AS event_name, e.venue, e.category, e.event_date_time,
+              e.cover_image_url,
+              (SELECT status FROM refunds WHERE booking_id = b.id ORDER BY id DESC LIMIT 1) AS refund_status,
+              (SELECT amount FROM refunds WHERE booking_id = b.id ORDER BY id DESC LIMIT 1) AS refund_amount,
+              (SELECT COUNT(*) FROM demo_payments WHERE booking_id = b.id AND status = 'succeeded') AS demo_payment_count
        FROM bookings b
        JOIN events e ON e.id = b.event_id
        WHERE b.user_id = ?
@@ -170,6 +181,11 @@ export function listBookingsByUserId(userId: number): BookingWithEventRecord[] {
     venue: row.venue,
     category: row.category,
     eventDateTime: row.event_date_time,
+    coverImageUrl: row.cover_image_url?.trim() || null,
+    paymentSource: Number(row.demo_payment_count) > 0 ? 'demo' : 'direct',
+    refund: row.refund_status
+      ? { status: row.refund_status, amount: Number(row.refund_amount ?? 0) }
+      : null,
   }));
 }
 

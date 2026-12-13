@@ -593,6 +593,8 @@ describe('Ticket Booking API (POST /api/events/:id/book & GET /api/bookings/me)'
       ticketCount: 2,
       totalPrice: 90,
       status: 'confirmed',
+      paymentSource: 'direct',
+      refund: null,
     });
   });
 });

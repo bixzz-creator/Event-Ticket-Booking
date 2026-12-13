@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AUTH_INPUT_CLASS, AUTH_LABEL_CLASS, AuthCardLayout } from '../components/AuthCardLayout';
 import { Button } from '../components/Button';
 import { getErrorMessage, registerApi } from '../services/api';
+import { applyEmailDomainSuggestion, suggestEmailDomain } from '../utils/emailDomainSuggestion';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -19,6 +20,11 @@ export function RegisterPage() {
   }>({});
   const [serverError, setServerError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [acceptedTypoEmail, setAcceptedTypoEmail] = useState('');
+
+  const domainSuggestion = suggestEmailDomain(email);
+  const suggestionPending =
+    domainSuggestion !== null && acceptedTypoEmail !== email.trim();
 
   function validate(): boolean {
     const errors: { name?: string; email?: string; password?: string } = {};
@@ -30,6 +36,8 @@ export function RegisterPage() {
     }
     if (!trimmedEmail || !EMAIL_REGEX.test(trimmedEmail)) {
       errors.email = 'Please enter a valid email address.';
+    } else if (suggestEmailDomain(trimmedEmail) && acceptedTypoEmail !== trimmedEmail) {
+      errors.email = `Did you mean ${suggestEmailDomain(trimmedEmail)}?`;
     }
     if (password.length < 8) {
       errors.password = 'Password must be at least 8 characters long.';
@@ -119,6 +127,40 @@ export function RegisterPage() {
           />
           {fieldErrors.email && (
             <p className="mt-1 text-xs font-semibold text-[#B91C1C]">{fieldErrors.email}</p>
+          )}
+          {suggestionPending && domainSuggestion && (
+            <div
+              role="status"
+              className="mt-2 rounded-[5px] border-[1.5px] border-[#0D5C63] bg-[#E7F6F7] px-3 py-2 text-sm"
+            >
+              <p className="font-semibold text-[#0D5C63]">Did you mean {domainSuggestion}?</p>
+              <p className="mt-1 text-xs text-[#555861]">
+                This only checks for common domain spelling mistakes. It does not verify that you
+                own this email.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="primary"
+                  className="px-3 py-1.5 text-xs"
+                  onClick={() => {
+                    setEmail(applyEmailDomainSuggestion(email, domainSuggestion));
+                    setAcceptedTypoEmail('');
+                    setFieldErrors((current) => ({ ...current, email: undefined }));
+                  }}
+                >
+                  Use {domainSuggestion}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="px-3 py-1.5 text-xs"
+                  onClick={() => setAcceptedTypoEmail(email.trim())}
+                >
+                  Keep this email
+                </Button>
+              </div>
+            </div>
           )}
         </div>
 

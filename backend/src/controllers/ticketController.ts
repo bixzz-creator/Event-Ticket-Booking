@@ -5,7 +5,7 @@ import { findEventById } from '../db/eventRepository';
 import { createNotificationWithDelivery } from '../db/notificationRepository';
 import {
   checkInTicket,
-  findTicketByRefForUser,
+  findTicketDocumentForUser,
   listDemoPaymentsForUser,
   listTicketsForUser,
   refundBookingAtomic,
@@ -28,7 +28,7 @@ export function listMyTicketsHandler(req: AuthenticatedRequest, res: Response): 
   }
 }
 
-export function downloadTicketPdfHandler(req: AuthenticatedRequest, res: Response): void {
+export async function downloadTicketPdfHandler(req: AuthenticatedRequest, res: Response): Promise<void> {
   if (!req.user) {
     res.status(401).json({ error: 'Authentication required' });
     return;
@@ -41,17 +41,17 @@ export function downloadTicketPdfHandler(req: AuthenticatedRequest, res: Respons
   }
 
   try {
-    const ticket = findTicketByRefForUser(ticketRef, req.user.id);
-    if (!ticket) {
+    const document = findTicketDocumentForUser(ticketRef, req.user.id);
+    if (!document) {
       res.status(404).json({ error: 'Ticket not found' });
       return;
     }
 
-    const body = buildDemoTicketPdf(ticket.ticketRef);
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    const body = await buildDemoTicketPdf(document);
+    res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="eventhub-ticket-${ticket.ticketRef}.txt"`
+      `attachment; filename="eventhub-ticket-${document.ticketRef}.pdf"`
     );
     res.status(200).send(body);
   } catch {
@@ -59,7 +59,10 @@ export function downloadTicketPdfHandler(req: AuthenticatedRequest, res: Respons
   }
 }
 
-export function downloadTicketInvoiceHandler(req: AuthenticatedRequest, res: Response): void {
+export async function downloadTicketInvoiceHandler(
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> {
   if (!req.user) {
     res.status(401).json({ error: 'Authentication required' });
     return;
@@ -72,17 +75,17 @@ export function downloadTicketInvoiceHandler(req: AuthenticatedRequest, res: Res
   }
 
   try {
-    const ticket = findTicketByRefForUser(ticketRef, req.user.id);
-    if (!ticket) {
+    const document = findTicketDocumentForUser(ticketRef, req.user.id);
+    if (!document) {
       res.status(404).json({ error: 'Ticket not found' });
       return;
     }
 
-    const body = buildDemoInvoice(ticket.ticketRef);
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    const body = await buildDemoInvoice(document);
+    res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="eventhub-invoice-${ticket.ticketRef}.txt"`
+      `attachment; filename="eventhub-invoice-${document.ticketRef}.pdf"`
     );
     res.status(200).send(body);
   } catch {

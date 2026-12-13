@@ -35,10 +35,14 @@ export interface SeatHold {
 
 export interface CheckoutPreview {
   eventId: number;
-  holdId: number;
+  holdId: number | null;
+  admission?: 'ga' | 'reserved';
+  quantity?: number;
   eventName: string;
   venue: string;
   eventDateTime: string;
+  category?: string;
+  coverImageUrl?: string | null;
   seats: Array<{
     seatId: number;
     label: string;
@@ -51,7 +55,7 @@ export interface CheckoutPreview {
   total: number;
   currency: 'INR';
   promoCode: string | null;
-  expiresAt: string;
+  expiresAt: string | null;
 }
 
 export interface DemoPaymentAccount {

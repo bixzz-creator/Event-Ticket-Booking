@@ -73,6 +73,9 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
       const url = String(input);
       const discovery = discoveryActivityResponse(url);
       if (discovery) return discovery;
+      if (url.includes('/api/tickets/me')) {
+        return createJsonResponse({ tickets: [] });
+      }
       if (index >= responses.length) {
         throw new Error('Unexpected non-discovery fetch: ' + url);
       }
@@ -81,12 +84,15 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
   }
 
 
-  it('triggers dual-sided confetti strictly once on confirmed booking and shows ticket reveal', async () => {
+  it('triggers dual-sided confetti strictly once on confirmed checkout payment', async () => {
     const user = userEvent.setup();
     seedUser();
 
-    queueAssessment(createJsonResponse({ events: sampleEvents }),
-      createJsonResponse(
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST' && url.includes('/api/checkout/pay')) {
+        return createJsonResponse(
           {
             booking: {
               id: 777,
@@ -97,35 +103,106 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
               bookingDate: '2027-01-10T10:00:00.000Z',
               status: 'confirmed',
             },
+            payment: {
+              id: 9,
+              status: 'succeeded',
+              method: 'upi',
+              amount: 150,
+              currency: 'INR',
+              transactionRef: 'EHDEMO-777',
+              idempotencyKey: 'ui-key',
+            },
+            notice: 'EventHub demo checkout — no real money is deducted',
           },
           201
-        ),
-      createJsonResponse({
-          events: [{ ...sampleEvents[0], availableSeats: 2 }],
-        }));
+        );
+      }
+      if (method === 'POST' && url.includes('/api/checkout/preview')) {
+        return createJsonResponse({
+          eventId: 1,
+          holdId: null,
+          admission: 'ga',
+          quantity: 2,
+          eventName: 'Neon Skyline Concert',
+          venue: 'Grand Arena',
+          eventDateTime: '2027-07-15T19:30:00.000Z',
+          seats: [],
+          subtotal: 150,
+          discountAmount: 0,
+          total: 150,
+          currency: 'INR',
+          promoCode: null,
+          expiresAt: null,
+        });
+      }
+      if (url.includes('/api/checkout/demo-methods')) {
+        return createJsonResponse({
+          notice: 'EventHub demo checkout — no real money is deducted',
+          methods: [{ id: 'upi', label: 'UPI' }],
+          accounts: [
+            {
+              id: 'upi-success',
+              method: 'upi',
+              label: 'demo@eventhub (success)',
+              outcome: 'success',
+              hint: 'Predefined demo UPI ID',
+            },
+          ],
+        });
+      }
+      if (url.includes('/api/bookings/me')) {
+        return createJsonResponse({
+          bookings: [
+            {
+              id: 777,
+              userId: 1,
+              eventId: 1,
+              ticketCount: 2,
+              totalPrice: 150,
+              bookingDate: '2027-01-10T10:00:00.000Z',
+              status: 'confirmed',
+              eventCode: 'EVT-MUS-101',
+              eventName: 'Neon Skyline Concert',
+              venue: 'Grand Arena',
+              category: 'Music',
+              eventDateTime: '2027-07-15T19:30:00.000Z',
+              paymentSource: 'demo',
+              refund: null,
+            },
+          ],
+        });
+      }
+      if (url.includes('/api/tickets/me')) {
+        return createJsonResponse({
+          tickets: [
+            {
+              ticketRef: 'EHTKT-777',
+              qrPayload: 'EHTKT-777:abc',
+              status: 'valid',
+              bookingId: 777,
+              seatLabel: null,
+            },
+          ],
+        });
+      }
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      throw new Error('Unexpected fetch: ' + method + ' ' + url);
+    });
 
     const { unmount } = render(
-      <MemoryRouter initialEntries={['/events']}>
+      <MemoryRouter initialEntries={['/checkout?eventId=1&quantity=2']}>
         <AppRoutes />
       </MemoryRouter>
     );
 
-    await screen.findByText('Neon Skyline Concert');
-    // Never fires on initial page load
     expect(confettiMock).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Neon Skyline Concert/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /pay ₹/i }));
 
-    const card = screen.getByTestId('event-card-1');
-    await user.click(within(card).getByRole('button', { name: /book tickets/i }));
-
-    const dialog = screen.getByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: /increase quantity/i }));
-    await user.click(within(dialog).getByRole('button', { name: /confirm booking/i }));
-
-    expect(
-      await within(dialog).findByRole('heading', { name: /you're in!/i })
-    ).toBeInTheDocument();
-    expect(within(dialog).getByTestId('confirmed-ticket-reveal')).toHaveTextContent('#777');
-    expect(within(dialog).getByRole('button', { name: /view my bookings/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /you're in!/i })).toBeInTheDocument();
+    expect(screen.getByText(/EHDEMO-777/i)).toBeInTheDocument();
+    expect(screen.getByText(/Booking #777/i)).toBeInTheDocument();
 
     // Confetti burst fired from both left (origin.x < 0.2) and right (origin.x > 0.8) sides (initial wave = 2, with optional 220ms follow-up wave = 4)
     expect([2, 4]).toContain(confettiMock.mock.calls.length);
@@ -138,29 +215,65 @@ describe('EventHub Interactive Experience & 3D Depth Background', () => {
     expect(confettiResetMock).toHaveBeenCalled();
   });
 
-  it('never triggers confetti when booking fails', async () => {
+  it('never triggers confetti when demo payment fails', async () => {
     const user = userEvent.setup();
     seedUser();
 
-    queueAssessment(createJsonResponse({ events: sampleEvents }),
-      createJsonResponse({ error: 'Not enough available seats for this event' }, 409));
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST' && url.includes('/api/checkout/pay')) {
+        return createJsonResponse(
+          { error: 'Demo payment declined by dummy account', notice: 'demo' },
+          402
+        );
+      }
+      if (method === 'POST' && url.includes('/api/checkout/preview')) {
+        return createJsonResponse({
+          eventId: 1,
+          holdId: null,
+          admission: 'ga',
+          quantity: 1,
+          eventName: 'Neon Skyline Concert',
+          venue: 'Grand Arena',
+          eventDateTime: '2027-07-15T19:30:00.000Z',
+          seats: [],
+          subtotal: 75,
+          discountAmount: 0,
+          total: 75,
+          currency: 'INR',
+          promoCode: null,
+          expiresAt: null,
+        });
+      }
+      if (url.includes('/api/checkout/demo-methods')) {
+        return createJsonResponse({
+          notice: 'EventHub demo checkout — no real money is deducted',
+          methods: [{ id: 'upi', label: 'UPI' }],
+          accounts: [
+            {
+              id: 'upi-fail',
+              method: 'upi',
+              label: 'fail@eventhub (failure)',
+              outcome: 'failure',
+              hint: 'Declines',
+            },
+          ],
+        });
+      }
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      throw new Error('Unexpected fetch: ' + url);
+    });
 
     render(
-      <MemoryRouter initialEntries={['/events']}>
+      <MemoryRouter initialEntries={['/checkout?eventId=1&quantity=1']}>
         <AppRoutes />
       </MemoryRouter>
     );
 
-    await screen.findByText('Neon Skyline Concert');
-    const card = screen.getByTestId('event-card-1');
-    await user.click(within(card).getByRole('button', { name: /book tickets/i }));
-
-    const dialog = screen.getByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: /confirm booking/i }));
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /not enough available seats/i
-    );
+    await user.click(await screen.findByRole('button', { name: /pay ₹/i }));
+    expect(await screen.findByText('Payment failed')).toBeInTheDocument();
     expect(confettiMock).not.toHaveBeenCalled();
   });
 

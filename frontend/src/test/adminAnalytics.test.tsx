@@ -271,6 +271,7 @@ describe('EventHub Admin Analytics Dashboard', () => {
     await user.click(screen.getByRole('tab', { name: /operations/i }));
 
     const ops = await screen.findByTestId('admin-operations-panel');
+    expect(within(ops).getByTestId('admin-audit-log')).toHaveTextContent('promo.create');
     expect(within(ops).getByText('TEAL20')).toBeInTheDocument();
     expect(within(ops).getByText(/Amazing night/i)).toBeInTheDocument();
     expect(within(ops).getAllByText(/buyer@example.com/i).length).toBeGreaterThan(0);

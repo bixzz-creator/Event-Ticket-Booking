@@ -11,8 +11,9 @@ import { TicketShareModal } from '../components/TicketShareModal';
 import { ToastNotification } from '../components/ToastNotification';
 import { getErrorMessage } from '../services/api';
 import { getMyBookingsApi } from '../services/bookingsApi';
+import { downloadTicketDocument, listMyTicketsApi, type UserTicket } from '../services/ticketsApi';
 import { BookingWithEvent } from '../types/booking';
-import { getEventMedia } from '../utils/eventMedia';
+import { resolveEventImage } from '../utils/eventMedia';
 import {
   createShareableTicketData,
   createTicketSaveLock,
@@ -32,6 +33,7 @@ function toShareableTicketData(booking: BookingWithEvent): ShareableTicketData {
     bookingId: booking.id,
     status: booking.status,
     totalPrice: booking.totalPrice,
+    coverImageUrl: booking.coverImageUrl,
   });
 }
 
@@ -40,6 +42,7 @@ export function BookingsPage() {
   const requestIdRef = useRef(0);
 
   const [bookings, setBookings] = useState<BookingWithEvent[]>([]);
+  const [tickets, setTickets] = useState<UserTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [bookingToCancel, setBookingToCancel] = useState<BookingWithEvent | null>(null);
@@ -56,9 +59,13 @@ export function BookingsPage() {
     }
 
     try {
-      const data = await getMyBookingsApi();
+      const [data, ticketData] = await Promise.all([
+        getMyBookingsApi(),
+        listMyTicketsApi().catch(() => ({ tickets: [] as UserTicket[] })),
+      ]);
       if (currentRequestId === requestIdRef.current) {
         setBookings(data.bookings);
+        setTickets(Array.isArray(ticketData.tickets) ? ticketData.tickets : []);
       }
     } catch (error) {
       if (options?.silent) {
@@ -89,9 +96,9 @@ export function BookingsPage() {
 
     const outcome = await saveLockRef.current.run(async () => {
       const shareData = toShareableTicketData(booking);
-      const media = getEventMedia(booking.category);
+      const media = resolveEventImage(booking.category, booking.coverImageUrl);
       const dataUrl = await renderTicketSouvenirToCanvas(shareData, {
-        imageUrl: media.imageUrl,
+        imageUrl: media.src,
       });
       return saveTicketImage(dataUrl, shareData);
     });
@@ -189,9 +196,11 @@ export function BookingsPage() {
                 key={booking.id}
                 booking={booking}
                 index={index}
+                tickets={tickets.filter((ticket) => ticket.bookingId === booking.id)}
                 onRequestCancel={(chosen) => setBookingToCancel(chosen)}
                 onRequestShare={(chosen) => setBookingToShare(chosen)}
                 onRequestSave={(chosen) => void handleQuickSave(chosen)}
+                onDownloadDocument={(ticketRef, kind) => void downloadTicketDocument(ticketRef, kind)}
               />
             ))}
           </section>

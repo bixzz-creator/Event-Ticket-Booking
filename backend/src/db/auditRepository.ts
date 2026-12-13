@@ -1,5 +1,43 @@
 import { getDatabase } from './database';
 
+const SENSITIVE_AUDIT_KEY = /password|token|secret|authorization|cookie|card|cvv|cvc|pan|otp|jwt/i;
+
+export function sanitizeAuditDetails(details: Record<string, unknown>): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(details)) {
+    if (SENSITIVE_AUDIT_KEY.test(key)) {
+      continue;
+    }
+    if (typeof value === 'string' && /^(bearer\s+)?eyJ[A-Za-z0-9_-]+\./i.test(value.trim())) {
+      continue;
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      sanitized[key] = sanitizeAuditDetails(value as Record<string, unknown>);
+      continue;
+    }
+    sanitized[key] = value;
+  }
+  return sanitized;
+}
+
+function parseAuditDetails(value: unknown): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value !== 'string') {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    return {};
+  }
+  return {};
+}
+
 export interface AuditLogRecord {
   id: number;
   adminUserId: number;
@@ -23,12 +61,7 @@ interface AuditLogRow {
 }
 
 function mapAuditLog(row: AuditLogRow): AuditLogRecord {
-  let details: Record<string, unknown> = {};
-  try {
-    details = JSON.parse(row.details_json) as Record<string, unknown>;
-  } catch {
-    details = {};
-  }
+  const details = parseAuditDetails(row.details_json);
   return {
     id: row.id,
     adminUserId: row.admin_user_id,
@@ -59,7 +92,7 @@ export function writeAuditLog(input: {
       input.action,
       input.entityType,
       input.entityId ?? null,
-      JSON.stringify(input.details ?? {})
+      JSON.stringify(sanitizeAuditDetails(input.details ?? {}))
     );
 
   const row = db

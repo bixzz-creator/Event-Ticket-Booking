@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import { BookingTicketCard } from '../components/BookingTicketCard';
 import {
   createJsonResponse,
   installCompatibleFetchMock,
@@ -239,7 +240,7 @@ describe('EventHub My Bookings Page (/bookings)', () => {
       await user.click(within(dialog).getByRole('button', { name: /keep booking|close/i }));
 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(1);
+      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(2);
     });
 
     it('sends POST /api/bookings/:id/cancel with JWT token, shows confirmation, and refreshes bookings', async () => {
@@ -299,8 +300,8 @@ describe('EventHub My Bookings Page (/bookings)', () => {
           name: /cancel booking/i,
         })
       ).not.toBeInTheDocument();
-      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(3);
-      expect(nonDiscoveryCalls(fetchMock)[2][0]).toBe('/api/bookings/me');
+      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(5);
+      expect(nonDiscoveryCalls(fetchMock)[3][0]).toBe('/api/bookings/me');
     });
 
     it('prevents duplicate cancellation requests while loading', async () => {
@@ -377,7 +378,70 @@ describe('EventHub My Bookings Page (/bookings)', () => {
       );
 
       expect(screen.getByTestId('booking-status-501')).toHaveTextContent(/confirmed/i);
-      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(2);
+      expect(nonDiscoveryCalls(fetchMock)).toHaveLength(3);
     });
+  });
+});
+
+describe('booking amount labels', () => {
+  it('labels demo payments and shows a refund only when one is present', () => {
+    const { rerender } = render(
+      <BookingTicketCard
+        booking={{
+          ...sampleBookings[0],
+          paymentSource: 'demo',
+          coverImageUrl: 'https://images.example.test/cover.jpg',
+          refund: null,
+        }}
+        onRequestCancel={() => undefined}
+      />
+    );
+
+    expect(screen.getByText('Demo Amount Paid')).toBeInTheDocument();
+    expect(screen.queryByTestId('booking-refund')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Neon Skyline Concert' })).toHaveAttribute(
+      'src',
+      'https://images.example.test/cover.jpg'
+    );
+
+    rerender(
+      <BookingTicketCard
+        booking={{
+          ...sampleBookings[0],
+          paymentSource: 'direct',
+          refund: { status: 'completed', amount: 90 },
+        }}
+        onRequestCancel={() => undefined}
+      />
+    );
+
+    expect(screen.getByText('Booking Total')).toBeInTheDocument();
+    expect(screen.getByTestId('booking-refund')).toHaveTextContent('Refund completed');
+    expect(screen.getByTestId('booking-refund')).toHaveTextContent('₹90.00');
+  });
+
+  it('renders a signed QR code on a confirmed ticket', async () => {
+    render(
+      <BookingTicketCard
+        booking={{
+          ...sampleBookings[0],
+          paymentSource: 'demo',
+          refund: null,
+        }}
+        tickets={[
+          {
+            ticketRef: 'EHTKT-ABC123',
+            qrPayload: 'EHTKT-ABC123:abcdef',
+            status: 'valid',
+            bookingId: 501,
+            seatLabel: null,
+          },
+        ]}
+        onRequestCancel={() => undefined}
+      />
+    );
+
+    expect(await screen.findByTestId('ticket-qr')).toBeInTheDocument();
+    expect(screen.getByText('EHTKT-ABC123')).toBeInTheDocument();
   });
 });

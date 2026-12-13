@@ -12,15 +12,22 @@ import {
   createBookingAtomic,
   listBookingsByUserId,
 } from './bookingRepository';
-import { previewCheckout, processDemoCheckout } from './checkoutRepository';
+import {
+  previewCheckout,
+  previewGeneralAdmissionCheckout,
+  processDemoCheckout,
+  processGeneralAdmissionCheckout,
+} from './checkoutRepository';
 import {
   checkInTicket,
   findTicketByRefForUser,
+  findTicketDocumentForUser,
   listDemoPaymentsForUser,
   listTicketsForUser,
   refundBookingAtomic,
   verifyTicket,
 } from './ticketRepository';
+import { readCheckoutTarget, sendCheckoutFailure } from '../../controllers/checkoutController';
 import { buildDemoInvoice, buildDemoTicketPdf } from '../../services/tickets';
 import {
   browseEvents,
@@ -1541,16 +1548,16 @@ export function createPostgresApp(pool?: Pool): Express {
         return;
       }
       try {
-        const ticket = await findTicketByRefForUser(activePool, ticketRef, req.user.id);
-        if (!ticket) {
+        const document = await findTicketDocumentForUser(activePool, ticketRef, req.user.id);
+        if (!document) {
           res.status(404).json({ error: 'Ticket not found' });
           return;
         }
-        const body = buildDemoTicketPdf(ticket.ticketRef);
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        const body = await buildDemoTicketPdf(document);
+        res.setHeader('Content-Type', 'application/pdf');
         res.setHeader(
           'Content-Disposition',
-          `attachment; filename="eventhub-ticket-${ticket.ticketRef}.txt"`
+          `attachment; filename="eventhub-ticket-${document.ticketRef}.pdf"`
         );
         res.status(200).send(body);
       } catch {
@@ -1573,16 +1580,16 @@ export function createPostgresApp(pool?: Pool): Express {
         return;
       }
       try {
-        const ticket = await findTicketByRefForUser(activePool, ticketRef, req.user.id);
-        if (!ticket) {
+        const document = await findTicketDocumentForUser(activePool, ticketRef, req.user.id);
+        if (!document) {
           res.status(404).json({ error: 'Ticket not found' });
           return;
         }
-        const body = buildDemoInvoice(ticket.ticketRef);
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        const body = await buildDemoInvoice(document);
+        res.setHeader('Content-Type', 'application/pdf');
         res.setHeader(
           'Content-Disposition',
-          `attachment; filename="eventhub-invoice-${ticket.ticketRef}.txt"`
+          `attachment; filename="eventhub-invoice-${document.ticketRef}.pdf"`
         );
         res.status(200).send(body);
       } catch {
@@ -1694,37 +1701,36 @@ export function createPostgresApp(pool?: Pool): Express {
       const body = (req.body ?? {}) as {
         eventId?: unknown;
         holdId?: unknown;
+        quantity?: unknown;
         promoCode?: unknown;
       };
-
-      if (typeof body.eventId !== 'number' || typeof body.holdId !== 'number') {
-        res.status(400).json({ error: 'eventId and holdId are required' });
+      const target = readCheckoutTarget(body);
+      if (!target.ok) {
+        res.status(400).json({ error: target.error });
         return;
       }
 
       try {
-        const result = await previewCheckout(activePool, {
-          userId: req.user.id,
-          eventId: body.eventId,
-          holdId: body.holdId,
-          promoCode: typeof body.promoCode === 'string' ? body.promoCode : null,
-          nowUtcIso: new Date().toISOString(),
-        });
+        const promoCode = typeof body.promoCode === 'string' ? body.promoCode : null;
+        const nowUtcIso = new Date().toISOString();
+        const result =
+          target.mode === 'hold'
+            ? await previewCheckout(activePool, {
+                userId: req.user.id,
+                eventId: target.eventId,
+                holdId: target.holdId,
+                promoCode,
+                nowUtcIso,
+              })
+            : await previewGeneralAdmissionCheckout(activePool, {
+                eventId: target.eventId,
+                quantity: target.quantity,
+                promoCode,
+                nowUtcIso,
+              });
 
         if (!result.ok) {
-          if (result.reason === 'forbidden') {
-            res.status(403).json({ error: 'Hold does not belong to the current user' });
-            return;
-          }
-          if (result.reason === 'invalid_promo') {
-            res.status(400).json({ error: 'Invalid or expired promo code' });
-            return;
-          }
-          if (result.reason === 'expired') {
-            res.status(409).json({ error: 'Seat hold has expired' });
-            return;
-          }
-          res.status(404).json({ error: 'Hold or event not found' });
+          sendCheckoutFailure(res, result.reason);
           return;
         }
 
@@ -1747,21 +1753,22 @@ export function createPostgresApp(pool?: Pool): Express {
       const body = (req.body ?? {}) as {
         eventId?: unknown;
         holdId?: unknown;
+        quantity?: unknown;
         promoCode?: unknown;
         method?: unknown;
         demoAccountId?: unknown;
         idempotencyKey?: unknown;
       };
+      const target = readCheckoutTarget(body);
 
       if (
-        typeof body.eventId !== 'number' ||
-        typeof body.holdId !== 'number' ||
+        !target.ok ||
         typeof body.method !== 'string' ||
         typeof body.demoAccountId !== 'string' ||
         typeof body.idempotencyKey !== 'string'
       ) {
         res.status(400).json({
-          error: 'eventId, holdId, method, demoAccountId and idempotencyKey are required',
+          error: 'eventId, holdId or quantity, method, demoAccountId and idempotencyKey are required',
         });
         return;
       }
@@ -1769,58 +1776,49 @@ export function createPostgresApp(pool?: Pool): Express {
       const method = body.method as DemoPaymentMethod;
 
       try {
-        const result = await processDemoCheckout(activePool, {
-          userId: req.user.id,
-          eventId: body.eventId,
-          holdId: body.holdId,
-          promoCode: typeof body.promoCode === 'string' ? body.promoCode : null,
-          method,
-          demoAccountId: body.demoAccountId,
-          idempotencyKey: body.idempotencyKey,
-          nowUtcIso: new Date().toISOString(),
-        });
+        const promoCode = typeof body.promoCode === 'string' ? body.promoCode : null;
+        const nowUtcIso = new Date().toISOString();
+        const result =
+          target.mode === 'hold'
+            ? await processDemoCheckout(activePool, {
+                userId: req.user.id,
+                eventId: target.eventId,
+                holdId: target.holdId,
+                promoCode,
+                method,
+                demoAccountId: body.demoAccountId,
+                idempotencyKey: body.idempotencyKey,
+                nowUtcIso,
+              })
+            : await processGeneralAdmissionCheckout(activePool, {
+                userId: req.user.id,
+                eventId: target.eventId,
+                quantity: target.quantity,
+                promoCode,
+                method,
+                demoAccountId: body.demoAccountId,
+                idempotencyKey: body.idempotencyKey,
+                nowUtcIso,
+              });
 
         if (!result.ok) {
           if (result.reason === 'failed') {
-            res.status(402).json({ payment: result.payment, notice: result.notice });
+            res.status(402).json({
+              error: result.payment?.failureReason ?? 'Demo payment declined by dummy account',
+              payment: result.payment,
+              notice: result.notice,
+            });
             return;
           }
           if (result.reason === 'cancelled') {
-            res.status(409).json({ payment: result.payment, notice: result.notice });
-            return;
-          }
-          if (result.reason === 'forbidden') {
-            res.status(403).json({
-              error: 'Hold does not belong to the current user',
-              notice: result.notice,
-            });
-            return;
-          }
-          if (result.reason === 'invalid_promo') {
-            res.status(400).json({
-              error: 'Invalid or expired promo code',
-              notice: result.notice,
-            });
-            return;
-          }
-          if (result.reason === 'invalid_account') {
-            res.status(400).json({
-              error: 'Invalid demo payment account',
-              notice: result.notice,
-            });
-            return;
-          }
-          if (result.reason === 'expired') {
             res.status(409).json({
-              error: 'Seat hold has expired',
+              error: result.payment?.failureReason ?? 'Demo payment cancelled by user',
+              payment: result.payment,
               notice: result.notice,
             });
             return;
           }
-          res.status(404).json({
-            error: 'Hold or event not found',
-            notice: result.notice,
-          });
+          sendCheckoutFailure(res, result.reason, result.notice);
           return;
         }
 

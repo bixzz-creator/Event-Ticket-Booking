@@ -11,6 +11,7 @@ export interface EventItem {
   availableSeats: number;
   /** Present when returned by newer APIs; defaults to general admission. */
   seatingMode?: SeatingMode;
+  coverImageUrl?: string | null;
 }
 
 export interface EventPayload {

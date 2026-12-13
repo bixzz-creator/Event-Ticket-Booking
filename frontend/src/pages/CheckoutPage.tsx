@@ -1,18 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { BookingTicketCard } from '../components/BookingTicketCard';
 import { Button } from '../components/Button';
 import { DisplayHeading } from '../components/DisplayHeading';
+import { EventImage } from '../components/EventImage';
+import { TicketShareModal } from '../components/TicketShareModal';
+import { ToastNotification } from '../components/ToastNotification';
 import { getErrorMessage } from '../services/api';
+import { getMyBookingsApi } from '../services/bookingsApi';
+import { downloadTicketDocument, listMyTicketsApi, type UserTicket } from '../services/ticketsApi';
 import {
   getDemoMethodsApi,
   payCheckoutApi,
   previewCheckoutApi,
 } from '../services/seatingApi';
+import { BookingWithEvent } from '../types/booking';
 import { CheckoutPreview, DemoMethodsResponse, DemoPaymentAccount } from '../types/seating';
 import { formatEventDate } from '../utils/dateFormat';
+import { resolveEventImage } from '../utils/eventMedia';
 import { formatInr } from '../utils/currency';
 import { launchBookingConfetti } from '../utils/celebration';
 import { playPartyPopperSound } from '../utils/celebrationSound';
+import {
+  createShareableTicketData,
+  createTicketSaveLock,
+  describeSaveTicketOutcome,
+  renderTicketSouvenirToCanvas,
+  saveTicketImage,
+} from '../utils/ticketShare';
 
 type PayState = 'idle' | 'processing' | 'success' | 'failed' | 'cancelled';
 
@@ -25,6 +40,9 @@ export function CheckoutPage() {
   const navigate = useNavigate();
   const eventId = Number(params.get('eventId'));
   const holdId = Number(params.get('holdId'));
+  const quantity = Number(params.get('quantity'));
+  const hasHold = Number.isInteger(holdId) && holdId > 0;
+  const hasQuantity = !hasHold && Number.isInteger(quantity) && quantity > 0;
   const initialPromo = params.get('promo') ?? '';
 
   const [methods, setMethods] = useState<DemoMethodsResponse | null>(null);
@@ -36,15 +54,28 @@ export function CheckoutPage() {
   const [payState, setPayState] = useState<PayState>('idle');
   const [transactionRef, setTransactionRef] = useState('');
   const [bookingId, setBookingId] = useState<number | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<BookingWithEvent | null>(null);
+  const [confirmedTickets, setConfirmedTickets] = useState<UserTicket[]>([]);
+  const [shareBooking, setShareBooking] = useState<BookingWithEvent | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const saveLockRef = useRef(createTicketSaveLock());
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const idempotencyKeyRef = useRef(createIdempotencyKey());
+  const stopConfettiRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      stopConfettiRef.current?.();
+      stopConfettiRef.current = null;
+    };
+  }, []);
 
   const accountsForMethod = useMemo(() => {
     return (methods?.accounts ?? []).filter((account) => account.method === selectedMethod);
   }, [methods, selectedMethod]);
 
   useEffect(() => {
-    if (!Number.isInteger(eventId) || !Number.isInteger(holdId)) {
+    if (!Number.isInteger(eventId) || eventId <= 0 || (!hasHold && !hasQuantity)) {
       setErrorMessage('Missing checkout details.');
       return;
     }
@@ -56,11 +87,16 @@ export function CheckoutPage() {
           getDemoMethodsApi(),
           previewCheckoutApi({
             eventId,
-            holdId,
+            holdId: hasHold ? holdId : undefined,
+            quantity: hasQuantity ? quantity : undefined,
             promoCode: initialPromo || undefined,
           }),
         ]);
         if (cancelled) return;
+        if (typeof nextPreview?.eventName !== 'string' || typeof nextPreview.total !== 'number') {
+          setErrorMessage('Failed to load checkout.');
+          return;
+        }
         setMethods(demo);
         setPreview(nextPreview);
         setSelectedMethod(nextPreview.total === 0 ? 'free' : 'upi');
@@ -78,14 +114,15 @@ export function CheckoutPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventId, holdId, initialPromo]);
+  }, [eventId, hasHold, hasQuantity, holdId, initialPromo, quantity]);
 
   useEffect(() => {
-    if (!preview?.expiresAt) return;
+    const expiresAt = preview?.expiresAt;
+    if (!expiresAt) return;
     const tick = () => {
       const remaining = Math.max(
         0,
-        Math.floor((new Date(preview.expiresAt).getTime() - Date.now()) / 1000)
+        Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000)
       );
       setSecondsLeft(remaining);
     };
@@ -97,7 +134,8 @@ export function CheckoutPage() {
   async function refreshPreview(nextPromo = promoCode) {
     const nextPreview = await previewCheckoutApi({
       eventId,
-      holdId,
+      holdId: hasHold ? holdId : undefined,
+      quantity: hasQuantity ? quantity : undefined,
       promoCode: nextPromo || undefined,
     });
     setPreview(nextPreview);
@@ -126,7 +164,8 @@ export function CheckoutPage() {
     try {
       const result = await payCheckoutApi({
         eventId,
-        holdId,
+        holdId: hasHold ? holdId : undefined,
+        quantity: hasQuantity ? quantity : undefined,
         promoCode: promoCode || undefined,
         method: selectedMethod,
         demoAccountId: selectedAccountId,
@@ -135,8 +174,17 @@ export function CheckoutPage() {
       setPayState('success');
       setTransactionRef(result.payment.transactionRef);
       setBookingId(result.booking.id);
-      launchBookingConfetti();
-      playPartyPopperSound();
+      void loadConfirmedTicket(result.booking.id);
+      try {
+        stopConfettiRef.current = launchBookingConfetti();
+      } catch {
+        // Animation failure must never affect payment confirmation
+      }
+      try {
+        playPartyPopperSound();
+      } catch {
+        // Audio failure must never affect payment confirmation
+      }
     } catch (error) {
       const message = getErrorMessage(error, 'Demo payment failed.');
       if (/cancel/i.test(message) || /cancelled/i.test(String(error))) {
@@ -147,6 +195,45 @@ export function CheckoutPage() {
       setErrorMessage(message);
       idempotencyKeyRef.current = createIdempotencyKey();
     }
+  }
+
+  async function loadConfirmedTicket(id: number) {
+    try {
+      const [bookingData, ticketData] = await Promise.all([
+        getMyBookingsApi(),
+        listMyTicketsApi().catch(() => ({ tickets: [] as UserTicket[] })),
+      ]);
+      const match = bookingData.bookings.find((booking) => booking.id === id) ?? null;
+      setConfirmedBooking(match);
+      setConfirmedTickets(
+        (Array.isArray(ticketData.tickets) ? ticketData.tickets : []).filter(
+          (ticket) => ticket.bookingId === id
+        )
+      );
+    } catch {
+      setConfirmedBooking(null);
+      setConfirmedTickets([]);
+    }
+  }
+
+  async function handleQuickSave(booking: BookingWithEvent) {
+    const outcome = await saveLockRef.current.run(async () => {
+      const shareData = createShareableTicketData({
+        eventName: booking.eventName,
+        category: booking.category,
+        venue: booking.venue,
+        eventDateTime: booking.eventDateTime,
+        ticketCount: booking.ticketCount,
+        bookingId: booking.id,
+        status: booking.status,
+        totalPrice: booking.totalPrice,
+        coverImageUrl: booking.coverImageUrl,
+      });
+      const media = resolveEventImage(booking.category, booking.coverImageUrl);
+      const dataUrl = await renderTicketSouvenirToCanvas(shareData, { imageUrl: media.src });
+      return saveTicketImage(dataUrl, shareData);
+    });
+    setToastMessage(describeSaveTicketOutcome(outcome).text);
   }
 
   function handleRetry() {
@@ -162,12 +249,35 @@ export function CheckoutPage() {
 
   if (payState === 'success') {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-12 text-center">
+      <main className="mx-auto max-w-5xl px-4 py-12 text-center sm:px-6">
+        <ToastNotification message={toastMessage} onDismiss={() => setToastMessage(null)} />
         <DisplayHeading as="h1" size="page" highlight="In!">
           You're
         </DisplayHeading>
-        <p className="mt-3 text-[#555861]">Booking confirmed for your reserved seats.</p>
+        <p className="mt-3 text-[#555861]">
+          {preview?.admission === 'reserved'
+            ? 'Booking confirmed for your reserved seats.'
+            : 'Booking confirmed.'}
+        </p>
         <p className="mt-2 text-sm font-semibold text-[#0D5C63]">Txn {transactionRef}</p>
+        {bookingId ? (
+          <p className="mt-4 text-sm text-[#555861]">Booking #{bookingId}</p>
+        ) : null}
+        {confirmedBooking && (
+          <div className="mt-8 text-left" data-testid="confirmation-ticket">
+            <BookingTicketCard
+              booking={confirmedBooking}
+              tickets={confirmedTickets}
+              hideCancel
+              saveLabel="Download PNG"
+              pdfLabel="Download PDF"
+              onRequestCancel={() => undefined}
+              onRequestShare={setShareBooking}
+              onRequestSave={(chosen) => void handleQuickSave(chosen)}
+              onDownloadDocument={(ticketRef, kind) => void downloadTicketDocument(ticketRef, kind)}
+            />
+          </div>
+        )}
         <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-[#B45309]">
           Demo payment — no real money was deducted
         </p>
@@ -179,9 +289,22 @@ export function CheckoutPage() {
             Browse events
           </Button>
         </div>
-        {bookingId ? (
-          <p className="mt-4 text-sm text-[#555861]">Booking #{bookingId}</p>
-        ) : null}
+        {shareBooking && (
+          <TicketShareModal
+            ticketData={createShareableTicketData({
+              eventName: shareBooking.eventName,
+              category: shareBooking.category,
+              venue: shareBooking.venue,
+              eventDateTime: shareBooking.eventDateTime,
+              ticketCount: shareBooking.ticketCount,
+              bookingId: shareBooking.id,
+              status: shareBooking.status,
+              totalPrice: shareBooking.totalPrice,
+              coverImageUrl: shareBooking.coverImageUrl,
+            })}
+            onClose={() => setShareBooking(null)}
+          />
+        )}
       </main>
     );
   }
@@ -205,17 +328,49 @@ export function CheckoutPage() {
 
       {!preview ? (
         <div className="mt-8 space-y-3">
-          <div className="h-24 animate-pulse rounded-[5px] bg-[#EFEAE0]" />
-          <div className="h-40 animate-pulse rounded-[5px] bg-[#EFEAE0]" />
+          {errorMessage ? (
+            <p className="text-sm font-semibold text-[#B91C1C]" role="alert">
+              {errorMessage}
+            </p>
+          ) : (
+            <>
+              <div className="h-24 animate-pulse rounded-[5px] bg-[#EFEAE0]" />
+              <div className="h-40 animate-pulse rounded-[5px] bg-[#EFEAE0]" />
+            </>
+          )}
         </div>
       ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
           <section className="space-y-4">
             <div className="surface-card p-5 shadow-[4px_4px_0_#121316]">
-              <h2 className="font-hero text-2xl uppercase">{preview.eventName}</h2>
-              <p className="mt-1 text-sm text-[#555861]">
-                {preview.venue} · {formatEventDate(preview.eventDateTime)}
-              </p>
+              <div className="flex gap-4">
+                <div className="relative h-20 w-28 shrink-0 overflow-hidden rounded-[5px] border-[1.5px] border-[#121316] bg-[#EFEAE0]">
+                  <EventImage
+                    src={
+                      resolveEventImage(preview.category ?? '', preview.coverImageUrl).src
+                    }
+                    alt=""
+                    fallbackGradient={
+                      resolveEventImage(preview.category ?? '', preview.coverImageUrl)
+                        .fallbackGradient
+                    }
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <div>
+                  <h2 className="font-hero text-2xl uppercase">{preview.eventName}</h2>
+                  <p className="mt-1 text-sm text-[#555861]">
+                    {preview.venue} · {formatEventDate(preview.eventDateTime)}
+                  </p>
+                </div>
+              </div>
+              {(preview.admission === 'ga' ||
+                (preview.holdId == null && (preview.seats ?? []).length === 0)) && (
+                <p className="mt-4 text-sm font-semibold" data-testid="checkout-ticket-quantity">
+                  General admission · {preview.quantity ?? 1}{' '}
+                  {(preview.quantity ?? 1) === 1 ? 'ticket' : 'tickets'}
+                </p>
+              )}
               <ul className="mt-4 space-y-2">
                 {(preview.seats ?? []).map((seat) => (
                   <li
@@ -345,9 +500,15 @@ export function CheckoutPage() {
             <p className="text-xs text-[#555861]">
               Uses predefined dummy accounts only. Never enter real card, UPI or banking credentials.
             </p>
-            <Link to={`/events/${eventId}/select-seats`} className="text-sm font-semibold text-[#0D5C63]">
-              Change seats
-            </Link>
+            {hasHold ? (
+              <Link to={`/events/${eventId}/select-seats`} className="text-sm font-semibold text-[#0D5C63]">
+                Change seats
+              </Link>
+            ) : (
+              <Link to={`/events/${eventId}`} className="text-sm font-semibold text-[#0D5C63]">
+                Change quantity
+              </Link>
+            )}
           </section>
         </div>
       )}

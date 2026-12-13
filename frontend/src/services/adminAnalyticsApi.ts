@@ -110,6 +110,19 @@ export function listAdminPaymentsApi(): Promise<{ payments: AdminPaymentRow[] }>
   return apiRequest<{ payments: AdminPaymentRow[] }>('/api/admin/payments');
 }
 
+export interface AdminAuditLog {
+  id: number;
+  action: string;
+  entityType: string;
+  entityId: number | null;
+  adminEmail: string | null;
+  createdAt: string;
+}
+
+export function listAdminAuditLogsApi(): Promise<{ logs: AdminAuditLog[] }> {
+  return apiRequest<{ logs: AdminAuditLog[] }>('/api/admin/audit-logs');
+}
+
 export function listAdminReviewsApi(): Promise<{ reviews: AdminReviewRow[] }> {
   return apiRequest<{ reviews: AdminReviewRow[] }>('/api/admin/reviews');
 }

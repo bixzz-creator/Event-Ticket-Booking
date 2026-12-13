@@ -101,6 +101,35 @@ describe('PostgreSQL Phase 4 digital tickets and refunds', () => {
       .send({ qrPayload: ticket.qrPayload });
     expect(checkInRes.status).toBe(200);
     expect(checkInRes.body.ticket.status).toBe('checked_in');
+    expect(ticket.qrPayload).toMatch(/^EHTKT-[A-F0-9]+:[a-f0-9]{64}$/);
+    expect(ticket.qrPayload).not.toMatch(/@|password|bearer|payment/i);
+
+    const duplicateCheckIn = await request(app)
+      .post('/api/admin/tickets/check-in')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ ticketRef: ticket.ticketRef });
+    expect(duplicateCheckIn.status).toBe(409);
+
+    const pdfRes = await request(app)
+      .get(`/api/tickets/${ticket.ticketRef}/pdf`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(pdfRes.status).toBe(200);
+    expect(String(pdfRes.headers['content-type'])).toMatch(/application\/pdf/);
+    const pdfRaw = Buffer.isBuffer(pdfRes.body) ? pdfRes.body.toString('latin1') : pdfRes.text;
+    expect(pdfRaw.startsWith('%PDF-')).toBe(true);
+    expect(pdfRaw).toContain('%%EOF');
+    expect(pdfRaw).toContain('EventHub');
+    expect(pdfRaw).toContain(ticket.ticketRef);
+
+    const invoiceRes = await request(app)
+      .get(`/api/tickets/${ticket.ticketRef}/invoice`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(invoiceRes.status).toBe(200);
+    const invoiceRaw = Buffer.isBuffer(invoiceRes.body)
+      ? invoiceRes.body.toString('latin1')
+      : invoiceRes.text;
+    expect(invoiceRaw.startsWith('%PDF-')).toBe(true);
+    expect(invoiceRaw).toContain('SIMULATED DEMO PAYMENT');
 
     const refundRes = await request(app)
       .post(`/api/bookings/${bookRes.body.booking.id}/refund`)
@@ -121,5 +150,48 @@ describe('PostgreSQL Phase 4 digital tickets and refunds', () => {
       .set('Authorization', `Bearer ${user.token}`)
       .send({ reason: 'Again' });
     expect(duplicate.status).toBe(409);
+
+    const refundedTicket = ticketsRes.body.tickets[1] as { ticketRef: string };
+    const refundedCheckIn = await request(app)
+      .post('/api/admin/tickets/check-in')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ ticketRef: refundedTicket.ticketRef });
+    expect(refundedCheckIn.status).toBe(409);
+
+    const cancelBooking = await request(app)
+      .post(`/api/events/${event.id}/book`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ tickets: 1 });
+    expect(cancelBooking.status).toBe(201);
+    const cancelRes = await request(app)
+      .post(`/api/bookings/${cancelBooking.body.booking.id}/cancel`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(cancelRes.status).toBe(200);
+    const cancelledTickets = await request(app)
+      .get('/api/tickets/me')
+      .set('Authorization', `Bearer ${user.token}`);
+    const cancelled = (
+      cancelledTickets.body.tickets as Array<{ ticketRef: string; status: string }>
+    ).find((item) => item.status === 'cancelled');
+    expect(cancelled).toBeTruthy();
+    const cancelledCheckIn = await request(app)
+      .post('/api/admin/tickets/check-in')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ ticketRef: cancelled?.ticketRef });
+    expect(cancelledCheckIn.status).toBe(409);
+
+    const promoRes = await request(app)
+      .post('/api/admin/promos')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ code: 'AUDITPG', discountType: 'flat', discountValue: 10 });
+    expect(promoRes.status).toBe(201);
+    const auditRes = await request(app)
+      .get('/api/admin/audit-logs')
+      .set('Authorization', `Bearer ${admin.token}`);
+    expect(auditRes.status).toBe(200);
+    expect(
+      auditRes.body.logs.some((log: { action: string }) => log.action === 'promo.create')
+    ).toBe(true);
+    expect(JSON.stringify(auditRes.body.logs)).not.toMatch(/password|Bearer /);
   });
 });

@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
+import { writeAuditLog } from '../src/db/auditRepository';
 import { closeDatabase, getDatabase } from '../src/db/database';
 
 describe('Phase 7 advanced admin dashboard APIs', () => {
@@ -297,6 +298,30 @@ describe('Phase 7 advanced admin dashboard APIs', () => {
     expect(auditRes.body.logs.some((log: { action: string }) => /promo/i.test(log.action))).toBe(
       true
     );
+
+    writeAuditLog({
+      adminUserId: admin.user.id,
+      action: 'promo.create',
+      entityType: 'promo',
+      entityId: promoId,
+      details: {
+        code: 'SAFE',
+        password: 'should-not-store',
+        token: 'should-not-store',
+        cardNumber: '4111111111111111',
+        nested: { authorization: 'Bearer secret', note: 'ok' },
+      },
+    });
+    const sanitizedRes = await request(app)
+      .get('/api/admin/audit-logs')
+      .set('Authorization', `Bearer ${admin.token}`);
+    const sanitized = sanitizedRes.body.logs.find(
+      (log: { details?: { code?: string } }) => log.details?.code === 'SAFE'
+    );
+    expect(sanitized).toBeTruthy();
+    const serialized = JSON.stringify(sanitized.details);
+    expect(serialized).not.toMatch(/should-not-store|4111|Bearer/);
+    expect(sanitized.details.nested.note).toBe('ok');
   });
 
   it('lists bookings and payments for admin management views', async () => {

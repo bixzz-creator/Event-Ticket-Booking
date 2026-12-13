@@ -8,6 +8,7 @@ import {
   DEMO_TICKET_VERIFY_NOTICE,
   DEMO_TICKETS_NOTICE,
   parseAndVerifyQrPayload,
+  type TicketDocument,
   type TicketStatus,
 } from '../services/tickets';
 import type { BookingRecord } from './bookingRepository';
@@ -173,6 +174,71 @@ export function findTicketByRefForUser(
     .get(ticketRef, userId) as TicketDbRow | undefined;
 
   return row ? mapTicket(row) : null;
+}
+
+const TICKET_DOCUMENT_SQL = `SELECT t.ticket_ref, t.qr_payload, t.status, t.seat_label, t.unit_price,
+            b.id AS booking_id, b.ticket_count, b.total_price,
+            e.name AS event_name, e.venue, e.event_date_time, e.event_code,
+            (SELECT method FROM demo_payments
+              WHERE booking_id = b.id AND status = 'succeeded'
+              ORDER BY id DESC LIMIT 1) AS payment_method,
+            (SELECT amount FROM demo_payments
+              WHERE booking_id = b.id AND status = 'succeeded'
+              ORDER BY id DESC LIMIT 1) AS payment_amount,
+            (SELECT transaction_ref FROM demo_payments
+              WHERE booking_id = b.id AND status = 'succeeded'
+              ORDER BY id DESC LIMIT 1) AS transaction_ref
+     FROM tickets t
+     JOIN bookings b ON b.id = t.booking_id
+     JOIN events e ON e.id = b.event_id`;
+
+interface TicketDocumentRow {
+  ticket_ref: string;
+  qr_payload: string;
+  status: string;
+  seat_label: string | null;
+  unit_price: number;
+  booking_id: number;
+  ticket_count: number;
+  total_price: number;
+  event_name: string;
+  venue: string;
+  event_date_time: string;
+  event_code: string;
+  payment_method: string | null;
+  payment_amount: number | null;
+  transaction_ref: string | null;
+}
+
+function mapTicketDocument(row: TicketDocumentRow): TicketDocument {
+  return {
+    ticketRef: row.ticket_ref,
+    qrPayload: row.qr_payload,
+    status: row.status,
+    seatLabel: row.seat_label,
+    unitPrice: Number(row.unit_price),
+    bookingId: row.booking_id,
+    ticketCount: row.ticket_count,
+    totalPrice: Number(row.total_price),
+    eventName: row.event_name,
+    venue: row.venue,
+    eventDateTime: row.event_date_time,
+    eventCode: row.event_code,
+    paymentMethod: row.payment_method,
+    paymentAmount: row.payment_amount == null ? null : Number(row.payment_amount),
+    transactionRef: row.transaction_ref,
+  };
+}
+
+export function findTicketDocumentForUser(
+  ticketRef: string,
+  userId: number
+): TicketDocument | null {
+  const db = getDatabase();
+  const row = db
+    .prepare(`${TICKET_DOCUMENT_SQL} WHERE t.ticket_ref = ? AND b.user_id = ?`)
+    .get(ticketRef, userId) as TicketDocumentRow | undefined;
+  return row ? mapTicketDocument(row) : null;
 }
 
 export function findTicketByRef(ticketRef: string): TicketRecord | null {

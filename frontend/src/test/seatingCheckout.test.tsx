@@ -228,6 +228,44 @@ describe('Phase 2/3 seating selection and demo checkout UI', () => {
           201
         ),
       },
+      {
+        match: '/api/bookings/me',
+        response: createJsonResponse({
+          bookings: [
+            {
+              id: 901,
+              userId: 1,
+              eventId: 7,
+              ticketCount: 2,
+              totalPrice: 3600,
+              bookingDate: '2026-05-01T10:00:00.000Z',
+              status: 'confirmed',
+              eventCode: 'EVT-SHOW',
+              eventName: 'Checkout Showcase',
+              venue: 'Metro Arena',
+              category: 'Music',
+              eventDateTime: '2030-08-15T19:00:00.000Z',
+              coverImageUrl: 'https://images.example.test/showcase.jpg',
+              paymentSource: 'demo',
+              refund: null,
+            },
+          ],
+        }),
+      },
+      {
+        match: '/api/tickets/me',
+        response: createJsonResponse({
+          tickets: [
+            {
+              ticketRef: 'EHTKT-SHOW901',
+              qrPayload: 'EHTKT-SHOW901:abc',
+              status: 'valid',
+              bookingId: 901,
+              seatLabel: 'A-11',
+            },
+          ],
+        }),
+      },
     ]);
 
     render(
@@ -249,5 +287,155 @@ describe('Phase 2/3 seating selection and demo checkout UI', () => {
 
     expect(await screen.findByText(/you're in!|booking confirmed/i)).toBeInTheDocument();
     expect(screen.getByText(/EHDEMO-123/i)).toBeInTheDocument();
+    expect(screen.getByText(/no real money was deducted/i)).toBeInTheDocument();
+    const ticket = await screen.findByTestId('confirmation-ticket');
+    expect(ticket).toHaveTextContent('Checkout Showcase');
+    expect(ticket).toHaveTextContent('Metro Arena');
+    expect(ticket).toHaveTextContent('A-11');
+    expect(await screen.findByTestId('ticket-qr')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /download png/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /share ticket/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /view my bookings/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /browse events/i })).toBeInTheDocument();
+  });
+
+  it('checks out general admission only after demo payment and keeps failed payments from confirming', async () => {
+    const user = userEvent.setup();
+    let payCalls = 0;
+
+    installFetchRouter([
+      {
+        match: '/api/checkout/demo-methods',
+        response: createJsonResponse({
+          notice: 'EventHub demo checkout — no real money is deducted',
+          methods: [
+            { id: 'upi', label: 'UPI' },
+            { id: 'card', label: 'Credit / Debit Card' },
+            { id: 'netbanking', label: 'Net Banking' },
+            { id: 'wallet', label: 'Wallet' },
+            { id: 'free', label: 'Free / Zero amount' },
+          ],
+          accounts: [
+            {
+              id: 'upi-fail',
+              method: 'upi',
+              label: 'fail@eventhub (failure)',
+              outcome: 'failure',
+              hint: 'Declines',
+            },
+            {
+              id: 'upi-success',
+              method: 'upi',
+              label: 'demo@eventhub (success)',
+              outcome: 'success',
+              hint: 'Predefined demo UPI ID',
+            },
+            {
+              id: 'card-success',
+              method: 'card',
+              label: 'Demo card •••• 1111 (success)',
+              outcome: 'success',
+              hint: 'Dummy card',
+            },
+            {
+              id: 'netbanking-success',
+              method: 'netbanking',
+              label: 'DEMOBANK Net Banking (success)',
+              outcome: 'success',
+              hint: 'Demo bank',
+            },
+            {
+              id: 'wallet-success',
+              method: 'wallet',
+              label: 'DEMOWALLET (success)',
+              outcome: 'success',
+              hint: 'Demo wallet',
+            },
+          ],
+        }),
+      },
+      {
+        match: '/api/checkout/preview',
+        response: createJsonResponse({
+          eventId: 3,
+          holdId: null,
+          admission: 'ga',
+          quantity: 2,
+          eventName: 'Neon Skyline Concert',
+          venue: 'Grand Arena',
+          eventDateTime: '2027-07-15T19:30:00.000Z',
+          seats: [],
+          subtotal: 150,
+          discountAmount: 0,
+          total: 150,
+          currency: 'INR',
+          promoCode: null,
+          expiresAt: null,
+        }),
+      },
+      {
+        match: '/api/checkout/pay',
+        response: () => {
+          payCalls += 1;
+          if (payCalls === 1) {
+            return createJsonResponse(
+              { error: 'Demo payment declined by dummy account', notice: 'demo' },
+              402
+            );
+          }
+          return createJsonResponse(
+            {
+              booking: {
+                id: 44,
+                userId: 1,
+                eventId: 3,
+                ticketCount: 2,
+                totalPrice: 150,
+                bookingDate: '2027-01-10T10:00:00.000Z',
+                status: 'confirmed',
+              },
+              payment: {
+                id: 8,
+                status: 'succeeded',
+                method: 'card',
+                amount: 150,
+                currency: 'INR',
+                transactionRef: 'EHDEMO-GA',
+                idempotencyKey: 'ui-key',
+              },
+              notice: 'demo',
+            },
+            201
+          );
+        },
+      },
+    ]);
+
+    render(
+      <MemoryRouter initialEntries={['/checkout?eventId=3&quantity=2']}>
+        <AppRoutes />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('checkout-ticket-quantity')).toHaveTextContent(/2 tickets/i);
+    expect(screen.getByText(/subtotal/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/promo code/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^UPI$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /credit \/ debit card/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /net banking/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /wallet/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /fail@eventhub/i }));
+    await user.click(screen.getByRole('button', { name: /pay ₹/i }));
+    expect(await screen.findByText('Payment failed')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /you're in!/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /credit \/ debit card/i }));
+    await user.click(screen.getByRole('button', { name: /retry demo payment/i }));
+    await user.click(screen.getByRole('button', { name: /pay ₹/i }));
+    expect(await screen.findByRole('heading', { name: /you're in!/i })).toBeInTheDocument();
+    expect(screen.getByText(/EHDEMO-GA/i)).toBeInTheDocument();
+    expect(screen.getByText(/booking confirmed\./i)).toBeInTheDocument();
   });
 });

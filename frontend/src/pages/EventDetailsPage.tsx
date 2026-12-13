@@ -18,7 +18,7 @@ import { DetailedEvent } from '../types/eventDetails';
 import { EventItem } from '../types/event';
 import { formatTicketPrice } from '../utils/currency';
 import { formatEventDate } from '../utils/dateFormat';
-import { getEventMedia } from '../utils/eventMedia';
+import { resolveEventImage } from '../utils/eventMedia';
 
 function toEventItem(event: DetailedEvent): EventItem {
   return {
@@ -91,10 +91,10 @@ export function EventDetailsPage() {
   }, [eventId]);
 
   const media = useMemo(
-    () => (event ? getEventMedia(event.category) : null),
+    () => (event ? resolveEventImage(event.category, event.coverImageUrl) : null),
     [event]
   );
-  const coverSrc = event?.coverImageUrl || media?.imageUrl || '';
+  const coverSrc = media?.src ?? '';
 
   async function handleToggleWishlist() {
     if (!event) return;

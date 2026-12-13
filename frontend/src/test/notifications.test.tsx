@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
+import { NotificationBell } from '../components/NotificationBell';
 import { createJsonResponse, discoveryActivityResponse } from './mockDiscoveryApis';
 
 function seedAuthenticatedUser() {
@@ -112,6 +113,23 @@ describe('EventHub notification bell', () => {
     const bell = await screen.findByTestId('notification-bell');
     expect(bell).toBeInTheDocument();
     expect(within(bell).getByTestId('notification-unread-count')).toHaveTextContent('3');
+    const icon = bell.querySelector('svg');
+    expect(icon?.getAttribute('class') ?? '').toContain('121316');
+    expect(icon?.getAttribute('class') ?? '').not.toMatch(/FFFCF7|FFFFFF/i);
+  });
+
+  it('keeps the bell icon ink-colored on a light navigation bar', async () => {
+    mockNotificationApis({ unreadCount: 1 });
+    render(
+      <MemoryRouter>
+        <NotificationBell immersive={false} />
+      </MemoryRouter>
+    );
+
+    const bell = await screen.findByTestId('notification-bell');
+    const icon = bell.querySelector('svg');
+    expect(icon?.getAttribute('class') ?? '').toContain('121316');
+    expect(within(bell).getByTestId('notification-unread-count')).toHaveTextContent('1');
   });
 
   it('opens a dropdown of notifications and can mark all as read', async () => {

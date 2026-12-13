@@ -337,4 +337,225 @@ describe('Phase 3 demo checkout and payments', () => {
       .get(eventId) as { available_seats: number };
     expect(eventRowAfter.available_seats).toBe(4);
   });
+
+  it('checks out general admission only after successful demo payment', async () => {
+    const app = createApp();
+    const admin = await createAuthUser(app, {
+      name: 'Admin',
+      email: 'admin-ga-checkout@example.com',
+      isAdmin: true,
+    });
+    const user = await createAuthUser(app, {
+      name: 'Buyer',
+      email: 'buyer-ga-checkout@example.com',
+    });
+
+    const createRes = await request(app)
+      .post('/api/events')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        eventCode: 'EVT-GA-CHK-001',
+        name: 'General Admission Night',
+        venue: 'City Hall',
+        category: 'Music',
+        eventDateTime: '2030-10-01T19:00:00.000Z',
+        ticketPrice: 1000,
+        availableSeats: 10,
+      });
+    expect(createRes.status).toBe(201);
+    const eventId = createRes.body.event.id as number;
+
+    getDatabase()
+      .prepare(
+        `INSERT INTO promo_codes (
+           code, description, discount_type, discount_value, event_id, max_redemptions, is_active
+         ) VALUES (?, ?, 'percent', 10, ?, 100, 1)`
+      )
+      .run('GA10', 'GA 10% off', eventId);
+
+    const previewRes = await request(app)
+      .post('/api/checkout/preview')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ eventId, quantity: 2, promoCode: 'GA10' });
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.body.admission).toBe('ga');
+    expect(previewRes.body.quantity).toBe(2);
+    expect(previewRes.body.holdId).toBeNull();
+    expect(previewRes.body.subtotal).toBe(2000);
+    expect(previewRes.body.discountAmount).toBe(200);
+    expect(previewRes.body.total).toBe(1800);
+
+    const failRes = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId,
+        quantity: 2,
+        promoCode: 'GA10',
+        method: 'upi',
+        demoAccountId: 'upi-fail',
+        idempotencyKey: 'ga-fail-001',
+      });
+    expect(failRes.status).toBe(402);
+    expect(failRes.body.booking).toBeUndefined();
+
+    const cancelRes = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId,
+        quantity: 2,
+        method: 'wallet',
+        demoAccountId: 'wallet-cancel',
+        idempotencyKey: 'ga-cancel-001',
+      });
+    expect(cancelRes.status).toBe(409);
+    expect(cancelRes.body.payment.status).toBe('cancelled');
+
+    const seatsAfterDecline = getDatabase()
+      .prepare(`SELECT available_seats FROM events WHERE id = ?`)
+      .get(eventId) as { available_seats: number };
+    expect(seatsAfterDecline.available_seats).toBe(10);
+    const bookingsAfterDecline = getDatabase()
+      .prepare(`SELECT COUNT(*) AS count FROM bookings WHERE event_id = ?`)
+      .get(eventId) as { count: number };
+    expect(bookingsAfterDecline.count).toBe(0);
+
+    const payRes = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId,
+        quantity: 2,
+        promoCode: 'GA10',
+        method: 'card',
+        demoAccountId: 'card-success',
+        idempotencyKey: 'ga-success-001',
+      });
+    expect(payRes.status).toBe(201);
+    expect(payRes.body.booking.ticketCount).toBe(2);
+    expect(payRes.body.booking.totalPrice).toBe(1800);
+    expect(payRes.body.payment.status).toBe('succeeded');
+    expect(String(payRes.body.payment.transactionRef)).toMatch(/^EHDEMO-/);
+
+    const replay = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId,
+        quantity: 2,
+        promoCode: 'GA10',
+        method: 'card',
+        demoAccountId: 'card-success',
+        idempotencyKey: 'ga-success-001',
+      });
+    expect(replay.status).toBe(200);
+    expect(replay.body.booking.id).toBe(payRes.body.booking.id);
+
+    const seatsAfterPay = getDatabase()
+      .prepare(`SELECT available_seats FROM events WHERE id = ?`)
+      .get(eventId) as { available_seats: number };
+    expect(seatsAfterPay.available_seats).toBe(8);
+
+    const directBook = await request(app)
+      .post(`/api/events/${eventId}/book`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ tickets: 1 });
+    expect(directBook.status).toBe(201);
+    expect(directBook.body.booking.ticketCount).toBe(1);
+
+    const seatsAfterDirect = getDatabase()
+      .prepare(`SELECT available_seats FROM events WHERE id = ?`)
+      .get(eventId) as { available_seats: number };
+    expect(seatsAfterDirect.available_seats).toBe(7);
+
+    const freeRes = await request(app)
+      .post('/api/events')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        eventCode: 'EVT-GA-FREE-001',
+        name: 'Open Lawn Session',
+        venue: 'Park',
+        category: 'Arts',
+        eventDateTime: '2030-11-01T17:00:00.000Z',
+        ticketPrice: 0,
+        availableSeats: 2,
+      });
+    const freeEventId = freeRes.body.event.id as number;
+    const freePay = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId: freeEventId,
+        quantity: 1,
+        method: 'free',
+        demoAccountId: 'free',
+        idempotencyKey: 'ga-free-001',
+      });
+    expect(freePay.status).toBe(201);
+    expect(freePay.body.booking.totalPrice).toBe(0);
+    expect(freePay.body.payment.method).toBe('free');
+
+    const listed = await request(app)
+      .get('/api/bookings/me')
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(listed.status).toBe(200);
+    const demoRow = listed.body.bookings.find(
+      (row: { id: number }) => row.id === payRes.body.booking.id
+    );
+    const directRow = listed.body.bookings.find(
+      (row: { id: number }) => row.id === directBook.body.booking.id
+    );
+    expect(demoRow).toMatchObject({ paymentSource: 'demo', refund: null });
+    expect(directRow).toMatchObject({ paymentSource: 'direct', refund: null });
+
+    const refundRes = await request(app)
+      .post(`/api/bookings/${payRes.body.booking.id}/refund`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ reason: 'Customer request' });
+    expect(refundRes.status).toBe(201);
+
+    const afterRefund = await request(app)
+      .get('/api/bookings/me')
+      .set('Authorization', `Bearer ${user.token}`);
+    const refundedRow = afterRefund.body.bookings.find(
+      (row: { id: number }) => row.id === payRes.body.booking.id
+    );
+    const untouchedRow = afterRefund.body.bookings.find(
+      (row: { id: number }) => row.id === directBook.body.booking.id
+    );
+    expect(refundedRow.refund).toEqual({ status: 'completed', amount: 1800 });
+    expect(untouchedRow.refund).toBeNull();
+
+    const reserved = await request(app)
+      .post('/api/events')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        eventCode: 'EVT-GA-RSV-001',
+        name: 'Reserved Only',
+        venue: 'Hall',
+        category: 'Music',
+        eventDateTime: '2030-12-01T19:00:00.000Z',
+        ticketPrice: 500,
+        availableSeats: 2,
+      });
+    const reservedId = reserved.body.event.id as number;
+    await request(app)
+      .put(`/api/events/${reservedId}/seating`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        seatingMode: 'reserved',
+        categories: [{ code: 'STD', name: 'Standard', price: 500, capacity: 2, sortOrder: 1 }],
+        seats: [
+          { categoryCode: 'STD', section: 'A', rowLabel: '1', seatNumber: '1' },
+          { categoryCode: 'STD', section: 'A', rowLabel: '1', seatNumber: '2' },
+        ],
+      });
+    const reservedPreview = await request(app)
+      .post('/api/checkout/preview')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ eventId: reservedId, quantity: 1 });
+    expect(reservedPreview.status).toBe(409);
+    expect(reservedPreview.body.error).toMatch(/seat selection/i);
+  });
 });

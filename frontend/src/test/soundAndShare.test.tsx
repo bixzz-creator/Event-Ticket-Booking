@@ -124,6 +124,9 @@ describe('Booking Celebration Sound & Preferences', () => {
       const url = String(input);
       const discovery = discoveryActivityResponse(url);
       if (discovery) return discovery;
+      if (url.includes('/api/tickets/me')) {
+        return createJsonResponse({ tickets: [] });
+      }
       if (index >= responses.length) {
         throw new Error('Unexpected non-discovery fetch: ' + url);
       }
@@ -147,61 +150,108 @@ describe('Booking Celebration Sound & Preferences', () => {
     expect(startMock).not.toHaveBeenCalled();
   });
 
-  it('plays party popper sound strictly once after successful booking and never on failure or cancellation', async () => {
+  it('plays party popper sound strictly once after successful checkout and never on payment failure', async () => {
     const user = userEvent.setup();
     const { MockAudioContext, startMock } = createMockAudioContext();
     vi.stubGlobal('AudioContext', MockAudioContext);
     seedUser();
 
-    queueAssessment(createJsonResponse({ events: sampleEvents }),
-      createJsonResponse({ error: 'Not enough available seats' }, 409),
-      createJsonResponse(
+    let payAttempts = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST' && url.includes('/api/checkout/pay')) {
+        payAttempts += 1;
+        if (payAttempts === 1) {
+          return createJsonResponse({ error: 'Demo payment declined by dummy account' }, 402);
+        }
+        return createJsonResponse(
           {
             booking: {
               id: 501,
               userId: 42,
               eventId: 1,
-              ticketCount: 2,
-              totalPrice: 190,
+              ticketCount: 1,
+              totalPrice: 95,
               bookingDate: '2027-02-01T12:00:00.000Z',
               status: 'confirmed',
             },
+            payment: {
+              id: 3,
+              status: 'succeeded',
+              method: 'upi',
+              amount: 95,
+              currency: 'INR',
+              transactionRef: 'EHDEMO-501',
+              idempotencyKey: 'ui-key',
+            },
+            notice: 'demo',
           },
           201
-        ),
-      createJsonResponse({ events: [{ ...sampleEvents[0], availableSeats: 4 }] }));
+        );
+      }
+      if (method === 'POST' && url.includes('/api/checkout/preview')) {
+        return createJsonResponse({
+          eventId: 1,
+          holdId: null,
+          admission: 'ga',
+          quantity: 1,
+          eventName: 'Midnight Symphony at Grand Hall',
+          venue: 'Grand Symphony Hall',
+          eventDateTime: '2027-08-20T19:30:00.000Z',
+          seats: [],
+          subtotal: 95,
+          discountAmount: 0,
+          total: 95,
+          currency: 'INR',
+          promoCode: null,
+          expiresAt: null,
+        });
+      }
+      if (url.includes('/api/checkout/demo-methods')) {
+        return createJsonResponse({
+          notice: 'EventHub demo checkout — no real money is deducted',
+          methods: [{ id: 'upi', label: 'UPI' }],
+          accounts: [
+            {
+              id: 'upi-success',
+              method: 'upi',
+              label: 'demo@eventhub (success)',
+              outcome: 'success',
+              hint: 'Predefined demo UPI ID',
+            },
+          ],
+        });
+      }
+      if (url.includes('/api/bookings/me') || url.includes('/api/tickets/me')) {
+        return createJsonResponse(url.includes('/api/tickets/me') ? { tickets: [] } : { bookings: [] });
+      }
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+      throw new Error('Unexpected fetch: ' + url);
+    });
 
     render(
-      <MemoryRouter initialEntries={['/events']}>
+      <MemoryRouter initialEntries={['/checkout?eventId=1&quantity=1']}>
         <AppRoutes />
       </MemoryRouter>
     );
 
-    await screen.findByText('Midnight Symphony at Grand Hall');
+    expect(await screen.findByText('Midnight Symphony at Grand Hall')).toBeInTheDocument();
     expect(startMock).not.toHaveBeenCalled();
 
-    const card = screen.getByTestId('event-card-1');
-    await user.click(within(card).getByRole('button', { name: /book tickets/i }));
-
-    const dialog = screen.getByRole('dialog');
-    // First attempt fails -> NO sound, NO confetti
-    await user.click(within(dialog).getByRole('button', { name: /confirm booking/i }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /not enough available seats/i
-    );
+    await user.click(screen.getByRole('button', { name: /pay ₹/i }));
+    expect(await screen.findByText('Payment failed')).toBeInTheDocument();
     expect(startMock).not.toHaveBeenCalled();
     expect(confettiMock).not.toHaveBeenCalled();
 
-    // Second attempt succeeds -> sound + confetti play strictly once
-    await user.click(within(dialog).getByRole('button', { name: /confirm booking/i }));
-    expect(
-      await within(dialog).findByRole('heading', { name: /you're in!/i })
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /retry demo payment/i }));
+    await user.click(screen.getByRole('button', { name: /pay ₹/i }));
+    expect(await screen.findByRole('heading', { name: /you're in!/i })).toBeInTheDocument();
     expect([2, 4]).toContain(confettiMock.mock.calls.length);
     expect(startMock).toHaveBeenCalled();
 
-    // Sound toggle is accessible in UI and persists mute state
-    const muteBtn = within(dialog).getByRole('button', { name: /mute celebration sound/i });
+    const muteBtn = screen.getByRole('button', { name: /mute celebration sound/i });
     await user.click(muteBtn);
     expect(isCelebrationSoundMuted()).toBe(true);
   });
@@ -226,6 +276,9 @@ describe('Ticket Sharing, Souvenir Summary & Sensitive Data Protection', () => {
       const url = String(input);
       const discovery = discoveryActivityResponse(url);
       if (discovery) return discovery;
+      if (url.includes('/api/tickets/me')) {
+        return createJsonResponse({ tickets: [] });
+      }
       if (index >= responses.length) {
         throw new Error('Unexpected non-discovery fetch: ' + url);
       }

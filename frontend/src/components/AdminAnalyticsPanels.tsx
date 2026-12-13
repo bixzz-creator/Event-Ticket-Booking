@@ -10,8 +10,10 @@ import {
   type AdminPaymentRow,
   type AdminPromo,
   type AdminReviewRow,
+  type AdminAuditLog,
   exportAdminBookingsCsvApi,
   getAdminAnalyticsApi,
+  listAdminAuditLogsApi,
   listAdminBookingsApi,
   listAdminPaymentsApi,
   listAdminPromosApi,
@@ -219,6 +221,7 @@ export function AdminOperationsPanel() {
   const [reviews, setReviews] = useState<AdminReviewRow[]>([]);
   const [bookings, setBookings] = useState<AdminBookingRow[]>([]);
   const [payments, setPayments] = useState<AdminPaymentRow[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [errorMessage, setErrorMessage] = useState('');
   const [verifyRef, setVerifyRef] = useState('');
   const [verifyResult, setVerifyResult] = useState('');
@@ -227,16 +230,18 @@ export function AdminOperationsPanel() {
   const refresh = useCallback(async () => {
     setErrorMessage('');
     try {
-      const [promoRes, reviewRes, bookingRes, paymentRes] = await Promise.all([
+      const [promoRes, reviewRes, bookingRes, paymentRes, auditRes] = await Promise.all([
         listAdminPromosApi(),
         listAdminReviewsApi(),
         listAdminBookingsApi(),
         listAdminPaymentsApi(),
+        listAdminAuditLogsApi(),
       ]);
       setPromos(promoRes.promos);
       setReviews(reviewRes.reviews);
       setBookings(bookingRes.bookings);
       setPayments(paymentRes.payments);
+      setAuditLogs(auditRes.logs);
     } catch (error) {
       setErrorMessage(getErrorMessage(error, 'Failed to load operations data.'));
     }
@@ -454,6 +459,31 @@ export function AdminOperationsPanel() {
             {verifyResult}
           </p>
         )}
+      </div>
+
+      <div className="surface-card space-y-3 p-5" data-testid="admin-audit-log">
+        <DisplayHeading as="h3" size="card">
+          Audit Log
+        </DisplayHeading>
+        <ul className="divide-y divide-[#121316]/10">
+          {auditLogs.map((log) => (
+            <li key={log.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+              <div>
+                <p className="font-semibold text-[#0D5C63]">{log.action}</p>
+                <p className="text-[#555861]">
+                  {log.entityType}
+                  {log.entityId != null ? ` #${log.entityId}` : ''} · {log.adminEmail ?? 'admin'}
+                </p>
+              </div>
+              <p className="text-xs tabular-nums text-[#555861]">{log.createdAt}</p>
+            </li>
+          ))}
+          {auditLogs.length === 0 && (
+            <li className="py-2 text-sm text-[#555861]">
+              No admin audit records yet. Promo, review, seating, support, and admin refund actions are recorded here.
+            </li>
+          )}
+        </ul>
       </div>
     </section>
   );

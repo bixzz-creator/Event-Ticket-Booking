@@ -76,6 +76,55 @@ describe('EventHub authentication pages and navigation', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('suggests gmail.com for a common typo and does not submit until the address is corrected', async () => {
+      const user = userEvent.setup();
+      renderAt('/register');
+
+      await user.type(screen.getByLabelText(/full name/i), 'Merina');
+      await user.type(screen.getByLabelText(/email/i), 'merina@gamil.com');
+      await user.type(screen.getByLabelText(/password/i), 'Password123');
+      await user.click(screen.getByRole('button', { name: /create account/i }));
+
+      expect(screen.getByRole('status')).toHaveTextContent(/did you mean gmail\.com/i);
+      expect(screen.getByText(/does not verify that you own this email/i)).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: /use gmail\.com/i }));
+      expect(screen.getByLabelText(/email/i)).toHaveValue('merina@gmail.com');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('registers a legitimate custom email domain without a typo suggestion', async () => {
+      const user = userEvent.setup();
+      queueAssessment(
+        createJsonResponse(
+          {
+            user: {
+              id: 2,
+              name: 'Merina',
+              email: 'merina@myvenue.in',
+              role: 'user',
+            },
+          },
+          201
+        )
+      );
+
+      renderAt('/register');
+      await user.type(screen.getByLabelText(/full name/i), 'Merina');
+      await user.type(screen.getByLabelText(/email/i), 'merina@myvenue.in');
+      await user.type(screen.getByLabelText(/password/i), 'Password123');
+      await user.click(screen.getByRole('button', { name: /create account/i }));
+
+      expect(screen.queryByText(/did you mean/i)).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          '/api/auth/register',
+          expect.objectContaining({ method: 'POST' })
+        );
+      });
+    });
+
     it('shows validation error when password has fewer than 8 characters', async () => {
       const user = userEvent.setup();
       renderAt('/register');

@@ -65,7 +65,8 @@ export function getDemoMethodsApi(): Promise<DemoMethodsResponse> {
 
 export function previewCheckoutApi(input: {
   eventId: number;
-  holdId: number;
+  holdId?: number;
+  quantity?: number;
   promoCode?: string;
 }): Promise<CheckoutPreview> {
   return apiRequest('/api/checkout/preview', {
@@ -77,7 +78,8 @@ export function previewCheckoutApi(input: {
 
 export function payCheckoutApi(input: {
   eventId: number;
-  holdId: number;
+  holdId?: number;
+  quantity?: number;
   promoCode?: string;
   method: string;
   demoAccountId: string;

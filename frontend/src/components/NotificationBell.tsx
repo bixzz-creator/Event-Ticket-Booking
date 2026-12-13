@@ -111,10 +111,7 @@ export function NotificationBell({ immersive = false }: NotificationBellProps) {
         aria-haspopup="dialog"
         className="relative h-10 w-10"
       >
-        <Bell
-          className={`h-4 w-4 ${immersive ? 'text-[#FFFCF7]' : 'text-[#0D5C63]'}`}
-          aria-hidden="true"
-        />
+        <Bell className="h-4 w-4 text-[#121316]" aria-hidden="true" />
         {unreadCount > 0 && (
           <span
             data-testid="notification-unread-count"

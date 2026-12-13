@@ -91,7 +91,10 @@ describe('Phase 4 digital tickets, QR verification and demo refunds', () => {
     expect(ticketsRes.body.tickets).toHaveLength(2);
     expect(ticketsRes.body.tickets[0].ticketRef).toMatch(/^EHTKT-/);
     expect(ticketsRes.body.tickets[0].bookingId).toBe(booking.id);
-    expect(ticketsRes.body.tickets[0].qrPayload).toContain(ticketsRes.body.tickets[0].ticketRef);
+    expect(ticketsRes.body.tickets[0].qrPayload).toMatch(
+      /^EHTKT-[A-F0-9]+:[a-f0-9]{64}$/
+    );
+    expect(ticketsRes.body.tickets[0].qrPayload).not.toMatch(/@|password|bearer|payment/i);
     expect(ticketsRes.body.tickets[0].status).toBe('valid');
     expect(ticketsRes.body.tickets[0].ticketRef).not.toBe(ticketsRes.body.tickets[1].ticketRef);
   });
@@ -145,19 +148,31 @@ describe('Phase 4 digital tickets, QR verification and demo refunds', () => {
       .get(`/api/tickets/${ticketRef}/pdf`)
       .set('Authorization', `Bearer ${user.token}`);
     expect(pdfRes.status).toBe(200);
-    expect(pdfRes.headers['content-type']).toMatch(/pdf|octet-stream|plain/);
-    expect(pdfRes.text || pdfRes.body.toString()).toMatch(/DEMO|EventHub|EHTKT/i);
+    expect(pdfRes.headers['content-type']).toMatch(/application\/pdf/);
+    const pdfRaw = Buffer.isBuffer(pdfRes.body) ? pdfRes.body.toString('latin1') : pdfRes.text;
+    expect(pdfRaw.startsWith('%PDF-')).toBe(true);
+    expect(pdfRaw).toContain('%%EOF');
+    expect(pdfRaw).toContain('EventHub');
+    expect(pdfRaw).toContain(ticketRef);
+    expect(pdfRaw).toContain('SIMULATED');
 
     const invoiceRes = await request(app)
       .get(`/api/tickets/${ticketRef}/invoice`)
       .set('Authorization', `Bearer ${user.token}`);
     expect(invoiceRes.status).toBe(200);
-    expect(invoiceRes.text || invoiceRes.body.toString()).toMatch(/demo invoice|DEMO/i);
+    expect(invoiceRes.headers['content-type']).toMatch(/application\/pdf/);
+    const invoiceRaw = Buffer.isBuffer(invoiceRes.body)
+      ? invoiceRes.body.toString('latin1')
+      : invoiceRes.text;
+    expect(invoiceRaw.startsWith('%PDF-')).toBe(true);
+    expect(invoiceRaw).toContain('%%EOF');
+    expect(invoiceRaw).toContain('SIMULATED DEMO PAYMENT');
+    expect(invoiceRaw).toContain(ticketRef);
   });
 
   it('creates a simulated refund once, invalidates tickets, and restores inventory exactly once', async () => {
     const app = createApp();
-    const { user, eventId, booking } = await createGaBooking(app);
+    const { admin, user, eventId, booking } = await createGaBooking(app);
 
     const refundRes = await request(app)
       .post(`/api/bookings/${booking.id}/refund`)
@@ -179,6 +194,17 @@ describe('Phase 4 digital tickets, QR verification and demo refunds', () => {
       .all(booking.id) as Array<{ status: string }>;
     expect(tickets.every((ticket) => ticket.status === 'refunded')).toBe(true);
 
+    const refundedRef = (
+      getDatabase()
+        .prepare(`SELECT ticket_ref FROM tickets WHERE booking_id = ? LIMIT 1`)
+        .get(booking.id) as { ticket_ref: string }
+    ).ticket_ref;
+    const refundedCheckIn = await request(app)
+      .post('/api/admin/tickets/check-in')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ ticketRef: refundedRef });
+    expect(refundedCheckIn.status).toBe(409);
+
     const duplicateRefund = await request(app)
       .post(`/api/bookings/${booking.id}/refund`)
       .set('Authorization', `Bearer ${user.token}`)
@@ -189,6 +215,26 @@ describe('Phase 4 digital tickets, QR verification and demo refunds', () => {
       .prepare(`SELECT available_seats FROM events WHERE id = ?`)
       .get(eventId) as { available_seats: number };
     expect(seatsAfter.available_seats).toBe(10);
+  });
+
+  it('rejects check-in for a cancelled ticket', async () => {
+    const app = createApp();
+    const { admin, user, booking } = await createGaBooking(app);
+    const cancelRes = await request(app)
+      .post(`/api/bookings/${booking.id}/cancel`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(cancelRes.status).toBe(200);
+
+    const ticketRef = (
+      getDatabase()
+        .prepare(`SELECT ticket_ref FROM tickets WHERE booking_id = ? LIMIT 1`)
+        .get(booking.id) as { ticket_ref: string }
+    ).ticket_ref;
+    const checkInRes = await request(app)
+      .post('/api/admin/tickets/check-in')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ ticketRef });
+    expect(checkInRes.status).toBe(409);
   });
 
   it('does not invent payment records for legacy GA bookings without checkout payments', async () => {

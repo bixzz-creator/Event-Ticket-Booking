@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { AuditLogRecord } from '../auditRepository';
+import { sanitizeAuditDetails, type AuditLogRecord } from '../auditRepository';
 import { toIsoString } from './time';
 
 interface AuditLogRow {
@@ -15,10 +15,18 @@ interface AuditLogRow {
 
 function mapAuditLog(row: AuditLogRow): AuditLogRecord {
   let details: Record<string, unknown> = {};
-  try {
-    details = JSON.parse(row.details_json) as Record<string, unknown>;
-  } catch {
-    details = {};
+  const raw = row.details_json as unknown;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    details = raw as Record<string, unknown>;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        details = parsed as Record<string, unknown>;
+      }
+    } catch {
+      details = {};
+    }
   }
   return {
     id: row.id,
@@ -51,7 +59,7 @@ export async function writeAuditLog(
       input.action,
       input.entityType,
       input.entityId ?? null,
-      JSON.stringify(input.details ?? {}),
+      JSON.stringify(sanitizeAuditDetails(input.details ?? {})),
     ]
   );
 

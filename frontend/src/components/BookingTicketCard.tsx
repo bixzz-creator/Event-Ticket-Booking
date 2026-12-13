@@ -13,17 +13,24 @@ import {
 import { BookingWithEvent } from '../types/booking';
 import { formatInr } from '../utils/currency';
 import { formatEventDate, hasEventStarted } from '../utils/dateFormat';
-import { getEventMedia } from '../utils/eventMedia';
+import { resolveEventImage } from '../utils/eventMedia';
 import { Button } from './Button';
 import { DisplayHeading } from './DisplayHeading';
 import { EventImage } from './EventImage';
+import { TicketQrCode } from './TicketQrCode';
+import type { UserTicket } from '../services/ticketsApi';
 
 interface BookingTicketCardProps {
   booking: BookingWithEvent;
   index?: number;
+  tickets?: UserTicket[];
   onRequestCancel: (booking: BookingWithEvent) => void;
   onRequestShare?: (booking: BookingWithEvent) => void;
   onRequestSave?: (booking: BookingWithEvent) => void;
+  onDownloadDocument?: (ticketRef: string, kind: 'pdf' | 'invoice') => void;
+  saveLabel?: string;
+  pdfLabel?: string;
+  hideCancel?: boolean;
 }
 
 export function BookingTicketCard({
@@ -32,12 +39,21 @@ export function BookingTicketCard({
   onRequestCancel,
   onRequestShare,
   onRequestSave,
+  tickets = [],
+  onDownloadDocument,
+  saveLabel = 'Save Ticket',
+  pdfLabel = 'Ticket PDF',
+  hideCancel = false,
 }: BookingTicketCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const isConfirmed = booking.status === 'confirmed';
   const eventStarted = hasEventStarted(booking.eventDateTime);
-  const canCancel = isConfirmed && !eventStarted;
-  const media = getEventMedia(booking.category);
+  const canCancel = isConfirmed && !eventStarted && !hideCancel;
+  const media = resolveEventImage(booking.category, booking.coverImageUrl);
+  const amountLabel = booking.paymentSource === 'demo' ? 'Demo Amount Paid' : 'Booking Total';
+  const scannableTickets = isConfirmed
+    ? tickets.filter((ticket) => ticket.status === 'valid' || ticket.status === 'checked_in')
+    : [];
 
   const statusBadgeClasses = isConfirmed
     ? 'inline-flex items-center gap-1.5 rounded-[5px] bg-[#0D5C63] px-2.5 py-1 text-xs font-semibold text-[#FFFCF7]'
@@ -57,7 +73,7 @@ export function BookingTicketCard({
         {/* Event Photography Strip */}
         <div className="relative h-44 overflow-hidden border-b-[1.5px] border-[#121316] bg-[#EFEAE0] lg:h-auto lg:min-h-[220px] lg:border-b-0 lg:border-r-[1.5px]">
           <EventImage
-            src={media.imageUrl}
+            src={media.src}
             alt={booking.eventName}
             fallbackGradient={media.fallbackGradient}
             className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${
@@ -124,6 +140,48 @@ export function BookingTicketCard({
                 </dd>
               </div>
             </dl>
+
+            {scannableTickets.length > 0 && (
+              <div className="mt-4 space-y-3" data-testid="ticket-qr-list">
+                {scannableTickets.map((ticket) => (
+                  <div
+                    key={ticket.ticketRef}
+                    className="flex flex-wrap items-center gap-4 rounded-[5px] border border-[#121316]/12 bg-[#F7F3EC] p-3"
+                  >
+                    <TicketQrCode value={ticket.qrPayload} />
+                    <div className="min-w-0 space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#0D5C63]">
+                        Signed demo QR
+                      </p>
+                      <p className="break-all font-mono text-xs text-[#121316]">{ticket.ticketRef}</p>
+                      <p className="text-xs text-[#555861]">
+                        {ticket.seatLabel ?? 'General admission'} · {ticket.status}
+                      </p>
+                      {onDownloadDocument && (
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => onDownloadDocument(ticket.ticketRef, 'pdf')}
+                            className="h-9 px-3 text-xs"
+                          >
+                            {pdfLabel}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => onDownloadDocument(ticket.ticketRef, 'invoice')}
+                            className="h-9 px-3 text-xs"
+                          >
+                            Invoice PDF
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Ticket Sharing & Souvenir Actions (Strictly Confirmed Bookings Only) */}
@@ -150,7 +208,7 @@ export function BookingTicketCard({
                     className="h-11 flex-1 px-3.5 text-xs sm:h-10 sm:flex-none"
                   >
                     <Download className="h-3.5 w-3.5 text-[#0D5C63]" aria-hidden="true" />
-                    Save Ticket
+                    {saveLabel}
                   </Button>
                 )}
               </div>
@@ -175,10 +233,15 @@ export function BookingTicketCard({
             </div>
 
             <div className="text-right lg:text-left">
-              <p className="text-xs text-[#F7F3EC]/60">Total Paid</p>
+              <p className="text-xs text-[#F7F3EC]/60">{amountLabel}</p>
               <p className="mt-0.5 text-2xl font-bold tabular-nums text-[#FFFCF7]">
                 {formatInr(booking.totalPrice)}
               </p>
+              {booking.refund && (
+                <p className="mt-1 text-xs font-semibold text-[#68C6CE]" data-testid="booking-refund">
+                  Refund {booking.refund.status} · {formatInr(booking.refund.amount)}
+                </p>
+              )}
             </div>
           </div>
 

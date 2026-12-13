@@ -385,4 +385,132 @@ describe('PostgreSQL Phase 2/3 checkout parity (promo, idempotency, free, cancel
     );
     expect(eventRowAfter.rows[0].available_seats).toBe(4);
   });
+
+  it('checks out general admission only after successful demo payment', async () => {
+    const pool = getTestPool();
+    const app = createPostgresApp(pool);
+    const admin = await createAuthUser(app, pool, {
+      name: 'Admin',
+      email: 'admin-pg-ga@example.com',
+      isAdmin: true,
+    });
+    const user = await createAuthUser(app, pool, {
+      name: 'Buyer',
+      email: 'buyer-pg-ga@example.com',
+    });
+    const event = await createEventAsAdmin(app, admin.token, {
+      eventCode: 'EVT-PG-GA-001',
+      name: 'Postgres General Admission',
+      venue: 'Hall',
+      category: 'Music',
+      eventDateTime: '2030-10-01T19:00:00.000Z',
+      ticketPrice: 1000,
+      availableSeats: 10,
+    });
+
+    await pool.query(
+      `INSERT INTO promo_codes (
+         code, description, discount_type, discount_value, event_id, max_redemptions, is_active
+       ) VALUES ($1, $2, 'percent', 10, $3, 100, true)`,
+      ['GA10', 'GA 10% off', event.id]
+    );
+
+    const previewRes = await request(app)
+      .post('/api/checkout/preview')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ eventId: event.id, quantity: 2, promoCode: 'GA10' });
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.body.admission).toBe('ga');
+    expect(previewRes.body.quantity).toBe(2);
+    expect(previewRes.body.total).toBe(1800);
+
+    const failRes = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId: event.id,
+        quantity: 2,
+        promoCode: 'GA10',
+        method: 'upi',
+        demoAccountId: 'upi-fail',
+        idempotencyKey: 'pg-ga-fail-001',
+      });
+    expect(failRes.status).toBe(402);
+    expect(failRes.body.booking).toBeUndefined();
+
+    const seatsAfterDecline = await pool.query<{ available_seats: number }>(
+      `SELECT available_seats FROM events WHERE id = $1`,
+      [event.id]
+    );
+    expect(seatsAfterDecline.rows[0].available_seats).toBe(10);
+    const bookingsAfterDecline = await pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM bookings WHERE event_id = $1`,
+      [event.id]
+    );
+    expect(Number(bookingsAfterDecline.rows[0].count)).toBe(0);
+
+    const payRes = await request(app)
+      .post('/api/checkout/pay')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        eventId: event.id,
+        quantity: 2,
+        promoCode: 'GA10',
+        method: 'netbanking',
+        demoAccountId: 'netbanking-success',
+        idempotencyKey: 'pg-ga-success-001',
+      });
+    expect(payRes.status).toBe(201);
+    expect(payRes.body.booking.ticketCount).toBe(2);
+    expect(payRes.body.payment.status).toBe('succeeded');
+
+    const seatsAfterPay = await pool.query<{ available_seats: number }>(
+      `SELECT available_seats FROM events WHERE id = $1`,
+      [event.id]
+    );
+    expect(seatsAfterPay.rows[0].available_seats).toBe(8);
+
+    const directBook = await request(app)
+      .post(`/api/events/${event.id}/book`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ tickets: 1 });
+    expect(directBook.status).toBe(201);
+
+    const seatsAfterDirect = await pool.query<{ available_seats: number }>(
+      `SELECT available_seats FROM events WHERE id = $1`,
+      [event.id]
+    );
+    expect(seatsAfterDirect.rows[0].available_seats).toBe(7);
+
+    const listed = await request(app)
+      .get('/api/bookings/me')
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(listed.status).toBe(200);
+    const demoRow = listed.body.bookings.find(
+      (row: { id: number }) => row.id === payRes.body.booking.id
+    );
+    const directRow = listed.body.bookings.find(
+      (row: { id: number }) => row.id === directBook.body.booking.id
+    );
+    expect(demoRow).toMatchObject({ paymentSource: 'demo', refund: null });
+    expect(directRow).toMatchObject({ paymentSource: 'direct', refund: null });
+
+    const refundRes = await request(app)
+      .post(`/api/bookings/${payRes.body.booking.id}/refund`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ reason: 'Customer request' });
+    expect(refundRes.status).toBe(201);
+
+    const afterRefund = await request(app)
+      .get('/api/bookings/me')
+      .set('Authorization', `Bearer ${user.token}`);
+    const refundedRow = afterRefund.body.bookings.find(
+      (row: { id: number }) => row.id === payRes.body.booking.id
+    );
+    expect(refundedRow.refund).toEqual({ status: 'completed', amount: 1800 });
+    expect(
+      afterRefund.body.bookings.find((row: { id: number }) => row.id === directBook.body.booking.id)
+        .refund
+    ).toBeNull();
+  });
 });

@@ -3,7 +3,6 @@ import {
   AlertCircle,
   Calendar,
   Download,
-  Loader2,
   MapPin,
   Minus,
   Plus,
@@ -16,21 +15,18 @@ import {
 } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getErrorMessage } from '../services/api';
-import { bookEventTicketsApi } from '../services/bookingsApi';
 import { BookingRecord } from '../types/booking';
 import { EventItem } from '../types/event';
 import { launchBookingConfetti } from '../utils/celebration';
 import {
   isCelebrationSoundMuted,
   playPartyPopperSound,
-  primeCelebrationAudio,
   setCelebrationSoundMuted,
   subscribeSoundPreference,
 } from '../utils/celebrationSound';
 import { calculateBookingTotal, formatInr, formatTicketPrice } from '../utils/currency';
 import { formatEventDate } from '../utils/dateFormat';
-import { getEventMedia } from '../utils/eventMedia';
+import { resolveEventImage } from '../utils/eventMedia';
 import {
   createShareableTicketData,
   createTicketSaveLock,
@@ -63,7 +59,7 @@ function parsePositiveInteger(raw: string): number | null {
   return value;
 }
 
-export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalProps) {
+export function BookingModal({ event, onClose }: BookingModalProps) {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
   const isSubmittingRef = useRef(false);
@@ -81,7 +77,7 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
   const [isSavingTicket, setIsSavingTicket] = useState(false);
   const saveLockRef = useRef(createTicketSaveLock());
 
-  const media = getEventMedia(event.category);
+  const media = resolveEventImage(event.category, event.coverImageUrl);
 
   useEffect(() => subscribeSoundPreference(setSoundMuted), []);
 
@@ -138,7 +134,7 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
     return qty;
   }
 
-  async function handleSubmit(formEvent: FormEvent<HTMLFormElement>) {
+  function handleSubmit(formEvent: FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
     if (isSubmittingRef.current) {
       return;
@@ -149,41 +145,8 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
       return;
     }
 
-    primeCelebrationAudio();
-
-    isSubmittingRef.current = true;
-    setIsSubmitting(true);
-    setErrorMessage('');
-
-    try {
-      const response = await bookEventTicketsApi(event.id, qty);
-      setConfirmedBooking(response.booking);
-
-      if (!hasCelebratedRef.current) {
-        hasCelebratedRef.current = true;
-        try {
-          stopConfettiRef.current = launchBookingConfetti();
-        } catch {
-          // Animation failure must never affect booking confirmation
-        }
-        try {
-          playPartyPopperSound();
-        } catch {
-          // Audio failure must never affect booking confirmation
-        }
-      }
-
-      try {
-        await onBookingSuccess();
-      } catch {
-        setRefreshWarning('Booking succeeded, but live seat counts could not be refreshed yet.');
-      }
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'Unable to complete booking. Please try again.'));
-    } finally {
-      isSubmittingRef.current = false;
-      setIsSubmitting(false);
-    }
+    onClose();
+    navigate(`/checkout?eventId=${event.id}&quantity=${qty}`);
   }
 
   function handleViewBookings() {
@@ -211,7 +174,7 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
 
     const outcome = await saveLockRef.current.run(async () => {
       const dataUrl = await renderTicketSouvenirToCanvas(shareableData, {
-        imageUrl: media.imageUrl,
+        imageUrl: media.src,
       });
       return saveTicketImage(dataUrl, shareableData);
     });
@@ -322,7 +285,7 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
               <div className="grid grid-cols-[72px_1fr] gap-0 sm:grid-cols-[96px_1fr]">
                 <div className="relative min-h-[72px] overflow-hidden border-r-[1.5px] border-[#121316] bg-[#EFEAE0] sm:min-h-[96px]">
                   <EventImage
-                    src={media.imageUrl}
+                    src={media.src}
                     alt={event.name}
                     fallbackGradient={media.fallbackGradient}
                     eager
@@ -443,7 +406,7 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
       {/* Event Header Photography */}
       <div className="relative h-36 w-full overflow-hidden border-b-[1.5px] border-[#121316] bg-[#121316] sm:h-44">
         <EventImage
-          src={media.imageUrl}
+          src={media.src}
           alt={event.name}
           fallbackGradient={media.fallbackGradient}
           eager
@@ -625,17 +588,10 @@ export function BookingModal({ event, onClose, onBookingSuccess }: BookingModalP
                   disabled={isSubmitting}
                   className="w-full sm:w-auto"
                 >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      Confirming...
-                    </>
-                  ) : (
-                    <>
-                      <Ticket className="h-4 w-4" aria-hidden="true" />
-                      Confirm Booking
-                    </>
-                  )}
+                  <>
+                    <Ticket className="h-4 w-4" aria-hidden="true" />
+                    Continue to checkout
+                  </>
                 </Button>
               </div>
             </div>
