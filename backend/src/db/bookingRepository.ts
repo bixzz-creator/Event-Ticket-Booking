@@ -27,11 +27,15 @@ interface EventBookingRow {
   event_date_time: string;
   ticket_price: number;
   available_seats: number;
+  seating_mode?: string;
 }
 
 export type CreateBookingResult =
   | { ok: true; booking: BookingRecord }
-  | { ok: false; reason: 'not_found' | 'past_event' | 'insufficient_seats' };
+  | {
+      ok: false;
+      reason: 'not_found' | 'past_event' | 'insufficient_seats' | 'reserved_seating_required';
+    };
 
 export type CancelBookingResult =
   | { ok: true; booking: BookingRecord }
@@ -63,11 +67,17 @@ export function createBookingAtomic(input: {
 
   const runTransaction = db.transaction((): CreateBookingResult => {
     const event = db
-      .prepare('SELECT id, event_date_time, ticket_price, available_seats FROM events WHERE id = ?')
+      .prepare(
+        'SELECT id, event_date_time, ticket_price, available_seats, seating_mode FROM events WHERE id = ?'
+      )
       .get(input.eventId) as EventBookingRow | undefined;
 
     if (!event) {
       return { ok: false, reason: 'not_found' };
+    }
+
+    if (event.seating_mode === 'reserved') {
+      return { ok: false, reason: 'reserved_seating_required' };
     }
 
     if (event.event_date_time <= input.nowUtcIso) {

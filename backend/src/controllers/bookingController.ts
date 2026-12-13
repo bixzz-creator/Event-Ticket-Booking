@@ -57,6 +57,12 @@ export function bookEventHandler(req: AuthenticatedRequest, res: Response): void
         res.status(400).json({ error: 'Cannot book tickets for a past event' });
         return;
       }
+      if (result.reason === 'reserved_seating_required') {
+        res.status(409).json({
+          error: 'Reserved seating events require seat selection and checkout',
+        });
+        return;
+      }
       res.status(409).json({ error: 'Not enough available seats for this event' });
       return;
     }
