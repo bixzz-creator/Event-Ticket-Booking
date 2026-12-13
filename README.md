@@ -4,6 +4,19 @@ EventHub is an event ticket booking application. Customers can discover events, 
 
 This repository is the Incubyte assessment project plus later commercial features. The verified application commit is `d4e6b57`. It is on `main` as merge commit `e77c8d7`. That release passed 379 tests, typechecks, and both production builds. The live Render API and Netlify site were checked after deployment on 13 December 2026.
 
+**Live application:** https://eventhub-ticket-booking.netlify.app
+
+## Demo Login Credentials
+
+This is a public assessment demonstration environment. All payments are simulated. No real money is collected.
+
+| Account | Email | Password |
+|---|---|---|
+| Demo User | reviewer.user@example.com | smDucE8tKDL8iH2eHfLGPYKu |
+| Demo Admin | reviewer.admin@example.com | HCw7gbEZQRQeVV6h2uv7PcGd |
+
+The demo user can browse and book. The demo admin can also open admin event management. These accounts do not grant access to the database or hosting dashboards.
+
 ## Mandatory assessment features
 
 - User registration and login with a hashed password and a JWT.
