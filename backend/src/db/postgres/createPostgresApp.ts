@@ -98,6 +98,26 @@ import {
   updateReview,
   userHasConfirmedBooking,
 } from './reviewRepository';
+import {
+  countUnreadNotifications,
+  createNotificationWithDelivery,
+  listDeliveryLogsForUser,
+  listNotificationsForUser,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from './notificationRepository';
+import {
+  addAdminSupportTicketReply,
+  addSupportTicketMessage,
+  createSupportTicket,
+  getSupportTicketById,
+  getSupportTicketForUser,
+  listAllSupportTickets,
+  listHelpFaqs,
+  listSupportTicketsForUser,
+} from './supportRepository';
+import { answerChatbotMessage } from '../../services/chatbot';
+import { isValidSupportStatus } from '../supportRepository';
 import bcrypt from 'bcrypt';
 import { signAuthToken, verifyAuthToken } from '../../utils/jwt';
 import { parsePositiveId } from '../../utils/params';
@@ -1219,6 +1239,15 @@ export function createPostgresApp(pool?: Pool): Express {
           return;
         }
 
+        const event = await findEventById(activePool, eventId);
+        await createNotificationWithDelivery(activePool, {
+          userId: req.user.id,
+          type: 'booking_confirmed',
+          bookingId: result.booking.id,
+          eventName: event?.name,
+          amount: result.booking.totalPrice,
+        });
+
         res.status(201).json({ booking: result.booking });
       } catch {
         res.status(500).json({ error: 'Failed to complete booking' });
@@ -1357,6 +1386,14 @@ export function createPostgresApp(pool?: Pool): Express {
           return;
         }
 
+        const event = await findEventById(activePool, result.booking.eventId);
+        await createNotificationWithDelivery(activePool, {
+          userId: req.user.id,
+          type: 'booking_cancelled',
+          bookingId: result.booking.id,
+          eventName: event?.name,
+        });
+
         res.status(200).json({ booking: result.booking });
       } catch {
         res.status(500).json({ error: 'Failed to cancel booking' });
@@ -1408,6 +1445,16 @@ export function createPostgresApp(pool?: Pool): Express {
           res.status(409).json({ error: 'Booking has already been refunded' });
           return;
         }
+
+        const event = await findEventById(activePool, result.booking.eventId);
+        await createNotificationWithDelivery(activePool, {
+          userId: req.user.id,
+          type: 'refund_processed',
+          bookingId: result.booking.id,
+          eventName: event?.name,
+          amount: result.refund.amount,
+          metadata: { refundId: result.refund.id },
+        });
 
         res.status(201).json({
           refund: result.refund,
@@ -1734,6 +1781,18 @@ export function createPostgresApp(pool?: Pool): Express {
           return;
         }
 
+        if (result.created) {
+          const event = await findEventById(activePool, result.booking.eventId);
+          await createNotificationWithDelivery(activePool, {
+            userId: req.user.id,
+            type: 'payment_success',
+            bookingId: result.booking.id,
+            eventName: event?.name,
+            amount: result.payment.amount,
+            metadata: { paymentId: result.payment.id },
+          });
+        }
+
         res.status(result.created ? 201 : 200).json({
           booking: result.booking,
           payment: result.payment,
@@ -2019,6 +2078,262 @@ export function createPostgresApp(pool?: Pool): Express {
       }
       const cleared = await clearSearchHistory(activePool, req.user.id);
       res.status(200).json({ cleared });
+    })
+  );
+
+  app.get(
+    '/api/notifications',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const notifications = await listNotificationsForUser(activePool, req.user.id);
+      res.status(200).json({ notifications });
+    })
+  );
+
+  app.get(
+    '/api/notifications/unread-count',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const unreadCount = await countUnreadNotifications(activePool, req.user.id);
+      res.status(200).json({ unreadCount });
+    })
+  );
+
+  app.get(
+    '/api/notifications/delivery-logs',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const result = await listDeliveryLogsForUser(activePool, req.user.id);
+      res.status(200).json(result);
+    })
+  );
+
+  app.post(
+    '/api/notifications/read-all',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const updatedCount = await markAllNotificationsRead(activePool, req.user.id);
+      res.status(200).json({ updatedCount });
+    })
+  );
+
+  app.patch(
+    '/api/notifications/:id/read',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const notificationId = parsePositiveId(req.params.id);
+      if (notificationId === null) {
+        res.status(400).json({ error: 'Invalid notification ID' });
+        return;
+      }
+      const notification = await markNotificationRead(
+        activePool,
+        req.user.id,
+        notificationId
+      );
+      if (!notification) {
+        res.status(404).json({ error: 'Notification not found' });
+        return;
+      }
+      res.status(200).json({ notification });
+    })
+  );
+
+  app.get(
+    '/api/support/faqs',
+    asyncHandler(async (req, res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const faqs = await listHelpFaqs(activePool, q);
+      res.status(200).json({ faqs });
+    })
+  );
+
+  app.post(
+    '/api/support/chatbot',
+    asyncHandler(async (req, res) => {
+      const message = (req.body as { message?: unknown })?.message;
+      if (typeof message !== 'string' || !message.trim()) {
+        res.status(400).json({ error: 'message is required' });
+        return;
+      }
+      try {
+        const result = answerChatbotMessage(message);
+        res.status(200).json(result);
+      } catch (error) {
+        if (error instanceof Error && error.message === 'EMPTY_MESSAGE') {
+          res.status(400).json({ error: 'message is required' });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to answer chatbot message' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/support/tickets',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const tickets = await listSupportTicketsForUser(activePool, req.user.id);
+      res.status(200).json({ tickets });
+    })
+  );
+
+  app.post(
+    '/api/support/tickets',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const body = (req.body ?? {}) as { subject?: unknown; message?: unknown };
+      if (typeof body.subject !== 'string' || !body.subject.trim()) {
+        res.status(400).json({ error: 'subject is required' });
+        return;
+      }
+      if (typeof body.message !== 'string' || !body.message.trim()) {
+        res.status(400).json({ error: 'message is required' });
+        return;
+      }
+      const ticket = await createSupportTicket(activePool, {
+        userId: req.user.id,
+        subject: body.subject.trim(),
+        message: body.message.trim(),
+      });
+      res.status(201).json({ ticket });
+    })
+  );
+
+  app.get(
+    '/api/support/tickets/:id',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const ticketId = parsePositiveId(req.params.id);
+      if (ticketId === null) {
+        res.status(400).json({ error: 'Invalid ticket ID' });
+        return;
+      }
+      const ticket =
+        req.user.role === 'admin'
+          ? await getSupportTicketById(activePool, ticketId)
+          : await getSupportTicketForUser(activePool, ticketId, req.user.id);
+      if (!ticket) {
+        res.status(404).json({ error: 'Support ticket not found' });
+        return;
+      }
+      res.status(200).json({ ticket });
+    })
+  );
+
+  app.post(
+    '/api/support/tickets/:id/messages',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const ticketId = parsePositiveId(req.params.id);
+      if (ticketId === null) {
+        res.status(400).json({ error: 'Invalid ticket ID' });
+        return;
+      }
+      const message = (req.body as { message?: unknown })?.message;
+      if (typeof message !== 'string' || !message.trim()) {
+        res.status(400).json({ error: 'message is required' });
+        return;
+      }
+      const ticket = await addSupportTicketMessage(activePool, {
+        ticketId,
+        userId: req.user.id,
+        message: message.trim(),
+      });
+      if (!ticket) {
+        res.status(404).json({ error: 'Support ticket not found' });
+        return;
+      }
+      res.status(201).json({ ticket });
+    })
+  );
+
+  app.get(
+    '/api/admin/support/tickets',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const tickets = await listAllSupportTickets(activePool);
+      res.status(200).json({ tickets });
+    })
+  );
+
+  app.post(
+    '/api/admin/support/tickets/:id/replies',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const ticketId = parsePositiveId(req.params.id);
+      if (ticketId === null) {
+        res.status(400).json({ error: 'Invalid ticket ID' });
+        return;
+      }
+      const body = (req.body ?? {}) as { message?: unknown; status?: unknown };
+      if (typeof body.message !== 'string' || !body.message.trim()) {
+        res.status(400).json({ error: 'message is required' });
+        return;
+      }
+      if (body.status !== undefined && !isValidSupportStatus(body.status)) {
+        res.status(400).json({
+          error: 'status must be one of open, in_progress, resolved, or closed',
+        });
+        return;
+      }
+      const ticket = await addAdminSupportTicketReply(activePool, {
+        ticketId,
+        adminUserId: req.user.id,
+        message: body.message.trim(),
+        status: body.status,
+      });
+      if (!ticket) {
+        res.status(404).json({ error: 'Support ticket not found' });
+        return;
+      }
+      res.status(201).json({ ticket });
     })
   );
 

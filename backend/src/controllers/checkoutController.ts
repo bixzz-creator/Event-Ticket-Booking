@@ -1,6 +1,8 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { previewCheckout, processDemoCheckout } from '../db/checkoutRepository';
+import { findEventById } from '../db/eventRepository';
+import { createNotificationWithDelivery } from '../db/notificationRepository';
 import { listDemoPaymentMethods, type DemoPaymentMethod } from '../services/demoPayments';
 
 export function listDemoMethodsHandler(req: AuthenticatedRequest, res: Response): void {
@@ -130,6 +132,18 @@ export function payCheckoutHandler(req: AuthenticatedRequest, res: Response): vo
       }
       res.status(404).json({ error: 'Hold or event not found', notice: result.notice });
       return;
+    }
+
+    if (result.created) {
+      const event = findEventById(result.booking.eventId);
+      createNotificationWithDelivery({
+        userId: req.user.id,
+        type: 'payment_success',
+        bookingId: result.booking.id,
+        eventName: event?.name,
+        amount: result.payment.amount,
+        metadata: { paymentId: result.payment.id },
+      });
     }
 
     res.status(result.created ? 201 : 200).json({

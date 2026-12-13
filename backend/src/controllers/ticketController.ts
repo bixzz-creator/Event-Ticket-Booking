@@ -1,5 +1,7 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
+import { findEventById } from '../db/eventRepository';
+import { createNotificationWithDelivery } from '../db/notificationRepository';
 import {
   checkInTicket,
   findTicketByRefForUser,
@@ -206,6 +208,16 @@ export function refundBookingHandler(req: AuthenticatedRequest, res: Response): 
       res.status(409).json({ error: 'Booking has already been refunded' });
       return;
     }
+
+    const event = findEventById(result.booking.eventId);
+    createNotificationWithDelivery({
+      userId: req.user.id,
+      type: 'refund_processed',
+      bookingId: result.booking.id,
+      eventName: event?.name,
+      amount: result.refund.amount,
+      metadata: { refundId: result.refund.id },
+    });
 
     res.status(201).json({
       refund: result.refund,

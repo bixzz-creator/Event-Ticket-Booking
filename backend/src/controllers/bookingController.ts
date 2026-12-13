@@ -4,6 +4,8 @@ import {
   createBookingAtomic,
   listBookingsByUserId,
 } from '../db/bookingRepository';
+import { findEventById } from '../db/eventRepository';
+import { createNotificationWithDelivery } from '../db/notificationRepository';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { parsePositiveId } from '../utils/params';
 
@@ -67,6 +69,15 @@ export function bookEventHandler(req: AuthenticatedRequest, res: Response): void
       return;
     }
 
+    const event = findEventById(eventId);
+    createNotificationWithDelivery({
+      userId: req.user.id,
+      type: 'booking_confirmed',
+      bookingId: result.booking.id,
+      eventName: event?.name,
+      amount: result.booking.totalPrice,
+    });
+
     res.status(201).json({ booking: result.booking });
   } catch {
     res.status(500).json({ error: 'Failed to complete booking' });
@@ -122,6 +133,14 @@ export function cancelBookingHandler(req: AuthenticatedRequest, res: Response): 
       res.status(409).json({ error: 'Booking is already cancelled' });
       return;
     }
+
+    const event = findEventById(result.booking.eventId);
+    createNotificationWithDelivery({
+      userId: req.user.id,
+      type: 'booking_cancelled',
+      bookingId: result.booking.id,
+      eventName: event?.name,
+    });
 
     res.status(200).json({ booking: result.booking });
   } catch {
