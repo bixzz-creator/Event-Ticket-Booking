@@ -394,50 +394,52 @@ export function createSeatHold(input: {
   }
 }
 
+function releaseExpiredHoldsInternal(nowUtcIso: string): number {
+  const db = getDatabase();
+  const expired = db
+    .prepare(
+      `SELECT id FROM seat_holds
+       WHERE status = 'active' AND expires_at <= ?`
+    )
+    .all(nowUtcIso) as Array<{ id: number }>;
+
+  let released = 0;
+  for (const hold of expired) {
+    const items = db
+      .prepare(
+        `SELECT shi.seat_id, shi.ticket_category_id, s.is_accessible
+         FROM seat_hold_items shi
+         JOIN seats s ON s.id = shi.seat_id
+         WHERE shi.hold_id = ?`
+      )
+      .all(hold.id) as Array<{
+      seat_id: number;
+      ticket_category_id: number;
+      is_accessible: number;
+    }>;
+
+    for (const item of items) {
+      const restoreStatus = item.is_accessible ? 'accessible' : 'available';
+      db.prepare(`UPDATE seats SET status = ? WHERE id = ? AND status = 'held'`).run(
+        restoreStatus,
+        item.seat_id
+      );
+      db.prepare(
+        `UPDATE ticket_categories SET available_count = available_count + 1 WHERE id = ?`
+      ).run(item.ticket_category_id);
+    }
+
+    db.prepare(`UPDATE seat_holds SET status = 'expired' WHERE id = ? AND status = 'active'`).run(
+      hold.id
+    );
+    released += 1;
+  }
+  return released;
+}
+
 export function releaseExpiredHolds(nowUtcIso: string): number {
   const db = getDatabase();
-
-  const run = db.transaction((): number => {
-    const expired = db
-      .prepare(
-        `SELECT id FROM seat_holds
-         WHERE status = 'active' AND expires_at <= ?`
-      )
-      .all(nowUtcIso) as Array<{ id: number }>;
-
-    let released = 0;
-    for (const hold of expired) {
-      const items = db
-        .prepare(
-          `SELECT shi.seat_id, shi.ticket_category_id, s.is_accessible
-           FROM seat_hold_items shi
-           JOIN seats s ON s.id = shi.seat_id
-           WHERE shi.hold_id = ?`
-        )
-        .all(hold.id) as Array<{
-        seat_id: number;
-        ticket_category_id: number;
-        is_accessible: number;
-      }>;
-
-      for (const item of items) {
-        const restoreStatus = item.is_accessible ? 'accessible' : 'available';
-        db.prepare(
-          `UPDATE seats SET status = ? WHERE id = ? AND status = 'held'`
-        ).run(restoreStatus, item.seat_id);
-        db.prepare(
-          `UPDATE ticket_categories SET available_count = available_count + 1 WHERE id = ?`
-        ).run(item.ticket_category_id);
-      }
-
-      db.prepare(`UPDATE seat_holds SET status = 'expired' WHERE id = ? AND status = 'active'`).run(
-        hold.id
-      );
-      released += 1;
-    }
-    return released;
-  });
-
+  const run = db.transaction(() => releaseExpiredHoldsInternal(nowUtcIso));
   return run.immediate();
 }
 

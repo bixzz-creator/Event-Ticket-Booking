@@ -2,6 +2,7 @@ import cors from 'cors';
 import express, { Request, Response } from 'express';
 import authRoutes from './routes/authRoutes';
 import bookingRoutes from './routes/bookingRoutes';
+import checkoutRoutes from './routes/checkoutRoutes';
 import discoveryRoutes from './routes/discoveryRoutes';
 import eventRoutes from './routes/eventRoutes';
 import meRoutes from './routes/meRoutes';
@@ -44,6 +45,7 @@ export function createApp() {
   app.use('/api/discovery', discoveryRoutes);
   app.use('/api/events', eventRoutes);
   app.use('/api/bookings', bookingRoutes);
+  app.use('/api/checkout', checkoutRoutes);
   app.use('/api/me', meRoutes);
 
   return app;

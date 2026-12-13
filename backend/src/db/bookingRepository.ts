@@ -207,6 +207,34 @@ export function cancelBookingAtomic(input: {
       return { ok: false, reason: 'already_cancelled' };
     }
 
+    const bookingSeats = db
+      .prepare(
+        `SELECT bs.seat_id, bs.ticket_category_id, s.is_accessible
+         FROM booking_seats bs
+         JOIN seats s ON s.id = bs.seat_id
+         WHERE bs.booking_id = ?`
+      )
+      .all(input.bookingId) as Array<{
+      seat_id: number;
+      ticket_category_id: number;
+      is_accessible: number;
+    }>;
+
+    if (bookingSeats.length > 0) {
+      for (const seat of bookingSeats) {
+        const restoreStatus = seat.is_accessible ? 'accessible' : 'available';
+        db.prepare(
+          `UPDATE seats SET status = ? WHERE id = ? AND status = 'booked'`
+        ).run(restoreStatus, seat.seat_id);
+        db.prepare(
+          `UPDATE ticket_categories
+           SET available_count = available_count + 1
+           WHERE id = ?`
+        ).run(seat.ticket_category_id);
+      }
+      db.prepare(`DELETE FROM booking_seats WHERE booking_id = ?`).run(input.bookingId);
+    }
+
     db.prepare(
       `UPDATE events
        SET available_seats = available_seats + ?
