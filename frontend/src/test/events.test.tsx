@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+﻿import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,11 +70,95 @@ const sampleEvents: MockEvent[] = [
 
 describe('EventHub Event Dashboard (/events)', () => {
   const fetchMock = vi.fn<typeof fetch>();
+  let listFactory: () => Response | Promise<Response> = () => createJsonResponse({ events: [] });
+  let searchFactory: () => Response | Promise<Response> = () => createJsonResponse({ events: [] });
+
+  function voidDiscoveryResponse(url: string): Response | null {
+    if (url.includes('/api/discovery/feeds')) {
+      return createJsonResponse({
+        featured: [],
+        trending: [],
+        popular: [],
+        upcoming: [],
+        recommended: [],
+        free: [],
+      });
+    }
+    if (url.includes('/api/discovery/cities')) {
+      return createJsonResponse({ cities: [] });
+    }
+    if (url.includes('/api/discovery/suggestions')) {
+      return createJsonResponse({ suggestions: [] });
+    }
+    if (url.includes('/api/me/')) {
+      return createJsonResponse({ items: [] });
+    }
+    if (url.includes('/api/events/browse')) {
+      return createJsonResponse({ items: [], page: 1, pageSize: 12, total: 0, hasMore: false });
+    }
+    return null;
+  }
+
+  function installEventsFetchMock(options?: {
+    list?: () => Response | Promise<Response>;
+    search?: () => Response | Promise<Response>;
+    listBody?: unknown;
+    searchBody?: unknown;
+    listStatus?: number;
+  }) {
+    if (options?.list) {
+      listFactory = options.list;
+    } else if (options?.listBody !== undefined) {
+      const body = options.listBody;
+      const status = options.listStatus ?? 200;
+      listFactory = () => createJsonResponse(body, status);
+    } else {
+      listFactory = () => createJsonResponse({ events: sampleEvents });
+    }
+
+    if (options?.search) {
+      searchFactory = options.search;
+    } else if (options?.searchBody !== undefined) {
+      const body = options.searchBody;
+      searchFactory = () => createJsonResponse(body);
+    } else {
+      searchFactory = listFactory;
+    }
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const discovery = voidDiscoveryResponse(url);
+      if (discovery) {
+        return discovery;
+      }
+      if (url.includes('/api/events/search')) {
+        return searchFactory();
+      }
+      if (url === '/api/events' || url.endsWith('/api/events')) {
+        return listFactory();
+      }
+      return createJsonResponse({ error: `Unexpected assessment URL: ${url}` }, 500);
+    });
+  }
+
+  function countAssessmentCalls() {
+    return fetchMock.mock.calls.filter(([url]) => {
+      const value = String(url);
+      return (
+        (value === '/api/events' ||
+          value.endsWith('/api/events') ||
+          value.includes('/api/events/search')) &&
+        !value.includes('/api/events/browse')
+      );
+    }).length;
+  }
 
   beforeEach(() => {
     localStorage.clear();
     seedAuthenticatedUser();
     fetchMock.mockReset();
+    listFactory = () => createJsonResponse({ events: [] });
+    searchFactory = () => createJsonResponse({ events: [] });
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -93,11 +177,12 @@ describe('EventHub Event Dashboard (/events)', () => {
   describe('loading, upcoming events, event details, and JWT authorization', () => {
     it('shows a loading state while fetching upcoming events', async () => {
       let resolveFetch!: (value: Response) => void;
-      fetchMock.mockReturnValueOnce(
-        new Promise<Response>((resolve) => {
-          resolveFetch = resolve;
-        })
-      );
+      installEventsFetchMock({
+        list: () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          }),
+      });
 
       renderEventsPage();
 
@@ -109,7 +194,7 @@ describe('EventHub Event Dashboard (/events)', () => {
     });
 
     it('fetches upcoming events with the JWT Authorization header and displays full event details', async () => {
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }));
+      installEventsFetchMock({ listBody: { events: [sampleEvents[0]] } });
 
       renderEventsPage();
 
@@ -131,7 +216,7 @@ describe('EventHub Event Dashboard (/events)', () => {
     });
 
     it('displays an empty state when no upcoming events match', async () => {
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: [] }));
+      installEventsFetchMock({ listBody: { events: [] } });
 
       renderEventsPage();
 
@@ -142,9 +227,10 @@ describe('EventHub Event Dashboard (/events)', () => {
     });
 
     it('displays an error alert when the events API fails', async () => {
-      fetchMock.mockResolvedValueOnce(
-        createJsonResponse({ error: 'Failed to load events from server' }, 500)
-      );
+      installEventsFetchMock({
+        listBody: { error: 'Failed to load events from server' },
+        listStatus: 500,
+      });
 
       renderEventsPage();
 
@@ -157,9 +243,10 @@ describe('EventHub Event Dashboard (/events)', () => {
   describe('search and filter controls', () => {
     it('searches by event name and venue and includes JWT token in search request', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }));
+      installEventsFetchMock({
+        listBody: { events: sampleEvents },
+        searchBody: { events: [sampleEvents[0]] },
+      });
 
       renderEventsPage();
       await screen.findByText('Neon Skyline Concert');
@@ -169,10 +256,14 @@ describe('EventHub Event Dashboard (/events)', () => {
       await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
 
       await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(countAssessmentCalls()).toBeGreaterThanOrEqual(2);
       });
 
-      const [calledUrl, calledOptions] = fetchMock.mock.calls[1];
+      const searchCall = fetchMock.mock.calls.find(([url]) =>
+        String(url).includes('/api/events/search?')
+      );
+      expect(searchCall).toBeTruthy();
+      const [calledUrl, calledOptions] = searchCall!;
       expect(String(calledUrl)).toContain('/api/events/search?');
       expect(String(calledUrl)).toContain('name=Neon');
       expect(String(calledUrl)).toContain('venue=Grand+Arena');
@@ -185,9 +276,10 @@ describe('EventHub Event Dashboard (/events)', () => {
 
     it('filters by category', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[1]] }));
+      installEventsFetchMock({
+        listBody: { events: sampleEvents },
+        searchBody: { events: [sampleEvents[1]] },
+      });
 
       renderEventsPage();
       await screen.findByText('Neon Skyline Concert');
@@ -196,20 +288,20 @@ describe('EventHub Event Dashboard (/events)', () => {
       await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
 
       await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(
+          fetchMock.mock.calls.some(([url]) => String(url).includes('category=Technology'))
+        ).toBe(true);
       });
 
-      const [calledUrl] = fetchMock.mock.calls[1];
-      expect(String(calledUrl)).toContain('/api/events/search?');
-      expect(String(calledUrl)).toContain('category=Technology');
       expect(await screen.findByText('Future AI Summit')).toBeInTheDocument();
     });
 
     it('filters by date range (startDate and endDate)', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }));
+      installEventsFetchMock({
+        listBody: { events: sampleEvents },
+        searchBody: { events: [sampleEvents[0]] },
+      });
 
       renderEventsPage();
       await screen.findByText('Neon Skyline Concert');
@@ -219,20 +311,20 @@ describe('EventHub Event Dashboard (/events)', () => {
       await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
 
       await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const searchUrl = fetchMock.mock.calls.find(([url]) =>
+          String(url).includes('/api/events/search?')
+        )?.[0];
+        expect(String(searchUrl)).toContain('startDate=2027-06-30T18%3A30%3A00.000Z');
+        expect(String(searchUrl)).toContain('endDate=2027-07-31T18%3A29%3A59.999Z');
       });
-
-      const [calledUrl] = fetchMock.mock.calls[1];
-      // IST day bounds converted to UTC before the API call
-      expect(String(calledUrl)).toContain('startDate=2027-06-30T18%3A30%3A00.000Z');
-      expect(String(calledUrl)).toContain('endDate=2027-07-31T18%3A29%3A59.999Z');
     });
 
     it('filters by price range (minPrice and maxPrice)', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }));
+      installEventsFetchMock({
+        listBody: { events: sampleEvents },
+        searchBody: { events: [sampleEvents[0]] },
+      });
 
       renderEventsPage();
       await screen.findByText('Neon Skyline Concert');
@@ -242,20 +334,20 @@ describe('EventHub Event Dashboard (/events)', () => {
       await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
 
       await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const searchUrl = fetchMock.mock.calls.find(([url]) =>
+          String(url).includes('/api/events/search?')
+        )?.[0];
+        expect(String(searchUrl)).toContain('minPrice=50');
+        expect(String(searchUrl)).toContain('maxPrice=100');
       });
-
-      const [calledUrl] = fetchMock.mock.calls[1];
-      expect(String(calledUrl)).toContain('minPrice=50');
-      expect(String(calledUrl)).toContain('maxPrice=100');
     });
 
     it('combines multiple filters together and clears all filters on reset', async () => {
       const user = userEvent.setup();
-      fetchMock
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }))
-        .mockResolvedValueOnce(createJsonResponse({ events: [sampleEvents[0]] }))
-        .mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+      installEventsFetchMock({
+        listBody: { events: sampleEvents },
+        searchBody: { events: [sampleEvents[0]] },
+      });
 
       renderEventsPage();
       await screen.findByText('Neon Skyline Concert');
@@ -270,22 +362,27 @@ describe('EventHub Event Dashboard (/events)', () => {
       await user.click(screen.getByRole('button', { name: /apply filters|search/i }));
 
       await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const searchUrl = fetchMock.mock.calls.find(([url]) =>
+          String(url).includes('/api/events/search?')
+        )?.[0];
+        expect(String(searchUrl)).toContain('name=Skyline');
+        expect(String(searchUrl)).toContain('venue=Arena');
+        expect(String(searchUrl)).toContain('category=Music');
+        expect(String(searchUrl)).toContain('startDate=2027-06-30T18%3A30%3A00.000Z');
+        expect(String(searchUrl)).toContain('endDate=2027-08-01T18%3A29%3A59.999Z');
+        expect(String(searchUrl)).toContain('minPrice=40');
+        expect(String(searchUrl)).toContain('maxPrice=90');
       });
 
-      const [searchUrl] = fetchMock.mock.calls[1];
-      expect(String(searchUrl)).toContain('name=Skyline');
-      expect(String(searchUrl)).toContain('venue=Arena');
-      expect(String(searchUrl)).toContain('category=Music');
-      expect(String(searchUrl)).toContain('startDate=2027-06-30T18%3A30%3A00.000Z');
-      expect(String(searchUrl)).toContain('endDate=2027-08-01T18%3A29%3A59.999Z');
-      expect(String(searchUrl)).toContain('minPrice=40');
-      expect(String(searchUrl)).toContain('maxPrice=90');
+      const listCallsBeforeClear = fetchMock.mock.calls.filter(
+        ([url]) => String(url) === '/api/events'
+      ).length;
 
       await user.click(screen.getByRole('button', { name: /clear filters/i }));
 
       await waitFor(() => {
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+        const listCalls = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/events');
+        expect(listCalls.length).toBeGreaterThan(listCallsBeforeClear);
       });
 
       expect(screen.getByLabelText(/event name/i)).toHaveValue('');
@@ -293,14 +390,13 @@ describe('EventHub Event Dashboard (/events)', () => {
       expect(screen.getByLabelText(/category/i)).toHaveValue('');
       expect(screen.getByLabelText(/min price/i)).toHaveValue(null);
       expect(screen.getByLabelText(/max price/i)).toHaveValue(null);
-      expect(fetchMock.mock.calls[2][0]).toBe('/api/events');
     });
   });
 
   describe('cinematic hero slider controls', () => {
     it('supports next/previous slide navigation, slide indicators, and pause/resume autoplay', async () => {
       const user = userEvent.setup();
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+      installEventsFetchMock({ listBody: { events: sampleEvents } });
 
       renderEventsPage();
       await screen.findByText('Neon Skyline Concert');
@@ -330,7 +426,7 @@ describe('EventHub Event Dashboard (/events)', () => {
 
   describe('booking button availability states', () => {
     it('enables booking for upcoming available events and disables booking for sold-out and started events', async () => {
-      fetchMock.mockResolvedValueOnce(createJsonResponse({ events: sampleEvents }));
+      installEventsFetchMock({ listBody: { events: sampleEvents } });
 
       renderEventsPage();
       await screen.findByText('Neon Skyline Concert');

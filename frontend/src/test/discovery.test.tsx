@@ -88,7 +88,9 @@ describe('Event discovery experience (/events)', () => {
         return createJsonResponse({ items: [] });
       }
       if (url.includes('/api/me/search-history')) {
-        return createJsonResponse({ items: [] });
+        return createJsonResponse({
+          items: [{ id: 1, query: 'mumbai music', searchedAt: '2026-12-13T05:00:00.000Z' }],
+        });
       }
       if (url.includes('/api/events/browse')) {
         return createJsonResponse({
@@ -150,10 +152,15 @@ describe('Event discovery experience (/events)', () => {
     await user.selectOptions(screen.getByLabelText(/sort/i), 'price_asc');
 
     await waitFor(() => {
-      const browseCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/api/events/browse'));
+      const browseCall = fetchMock.mock.calls.find(([url]) => {
+        const value = String(url);
+        return (
+          value.includes('/api/events/browse') &&
+          value.includes('city=Mumbai') &&
+          value.includes('sort=price_asc')
+        );
+      });
       expect(browseCall).toBeTruthy();
-      expect(String(browseCall?.[0])).toContain('city=Mumbai');
-      expect(String(browseCall?.[0])).toContain('sort=price_asc');
     });
   });
 
