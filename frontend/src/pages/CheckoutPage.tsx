@@ -217,7 +217,7 @@ export function CheckoutPage() {
                 {preview.venue} · {formatEventDate(preview.eventDateTime)}
               </p>
               <ul className="mt-4 space-y-2">
-                {preview.seats.map((seat) => (
+                {(preview.seats ?? []).map((seat) => (
                   <li
                     key={seat.seatId}
                     className="flex items-center justify-between border-b border-[#121316]/10 py-2 text-sm"

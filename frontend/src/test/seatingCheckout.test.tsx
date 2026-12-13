@@ -55,9 +55,6 @@ describe('Phase 2/3 seating selection and demo checkout UI', () => {
   ) {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
-      const discovery = discoveryActivityResponse(url);
-      if (discovery) return discovery;
-
       const method = (init?.method ?? 'GET').toUpperCase();
       const key = `${method} ${url}`;
       const handler = handlers.find((entry) => {
@@ -66,10 +63,14 @@ describe('Phase 2/3 seating selection and demo checkout UI', () => {
         }
         return entry.match.test(key) || entry.match.test(url);
       });
-      if (!handler) {
-        throw new Error(`Unexpected fetch: ${key}`);
+      if (handler) {
+        return typeof handler.response === 'function' ? handler.response() : handler.response;
       }
-      return typeof handler.response === 'function' ? handler.response() : handler.response;
+
+      const discovery = discoveryActivityResponse(url);
+      if (discovery) return discovery;
+
+      throw new Error(`Unexpected fetch: ${key}`);
     });
   }
 
