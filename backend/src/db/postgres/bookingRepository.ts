@@ -17,7 +17,10 @@ export interface BookingRecord {
 
 export type CreateBookingResult =
   | { ok: true; booking: BookingRecord }
-  | { ok: false; reason: 'not_found' | 'past_event' | 'insufficient_seats' };
+  | {
+      ok: false;
+      reason: 'not_found' | 'past_event' | 'insufficient_seats' | 'reserved_seating_required';
+    };
 
 export type CancelBookingResult =
   | { ok: true; booking: BookingRecord }
@@ -28,6 +31,7 @@ interface EventLockRow {
   event_date_time: string;
   ticket_price: string | number;
   available_seats: number;
+  seating_mode?: string;
 }
 
 interface BookingRow {
@@ -107,7 +111,7 @@ export async function createBookingAtomic(
 ): Promise<CreateBookingResult> {
   return withTransaction(db, async (client) => {
     const eventResult = await client.query<EventLockRow>(
-      `SELECT id, event_date_time, ticket_price, available_seats
+      `SELECT id, event_date_time, ticket_price, available_seats, seating_mode
        FROM events
        WHERE id = $1
        FOR UPDATE`,
@@ -117,6 +121,10 @@ export async function createBookingAtomic(
     const event = eventResult.rows[0];
     if (!event) {
       return { ok: false, reason: 'not_found' };
+    }
+
+    if (event.seating_mode === 'reserved') {
+      return { ok: false, reason: 'reserved_seating_required' };
     }
 
     if (hasEventStarted(event.event_date_time, input.nowUtcIso)) {
@@ -230,6 +238,35 @@ export async function cancelBookingAtomic(
 
     if (bookingUpdate.rowCount === 0) {
       return { ok: false, reason: 'already_cancelled' };
+    }
+
+    const bookingSeats = await client.query<{
+      seat_id: number;
+      ticket_category_id: number;
+      is_accessible: boolean;
+    }>(
+      `SELECT bs.seat_id, bs.ticket_category_id, s.is_accessible
+       FROM booking_seats bs
+       JOIN seats s ON s.id = bs.seat_id
+       WHERE bs.booking_id = $1`,
+      [input.bookingId]
+    );
+
+    if (bookingSeats.rows.length > 0) {
+      for (const seat of bookingSeats.rows) {
+        const restoreStatus = seat.is_accessible ? 'accessible' : 'available';
+        await client.query(
+          `UPDATE seats SET status = $1 WHERE id = $2 AND status = 'booked'`,
+          [restoreStatus, seat.seat_id]
+        );
+        await client.query(
+          `UPDATE ticket_categories
+           SET available_count = available_count + 1
+           WHERE id = $1`,
+          [seat.ticket_category_id]
+        );
+      }
+      await client.query(`DELETE FROM booking_seats WHERE booking_id = $1`, [input.bookingId]);
     }
 
     // Restore seats only after the booking row successfully flipped to cancelled.

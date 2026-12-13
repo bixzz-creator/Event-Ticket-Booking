@@ -12,6 +12,7 @@ import {
   createBookingAtomic,
   listBookingsByUserId,
 } from './bookingRepository';
+import { previewCheckout, processDemoCheckout } from './checkoutRepository';
 import {
   browseEvents,
   getDiscoveryFeeds,
@@ -23,6 +24,14 @@ import {
   getEventDetailsPayload,
 } from './eventDetailsRepository';
 import { getPublicHighlights } from './publicHighlightsRepository';
+import {
+  createSeatHold,
+  listEventSeats,
+  listTicketCategories,
+  releaseExpiredHolds,
+  releaseHoldForUser,
+  upsertEventSeating,
+} from './seatingRepository';
 import {
   addSearchHistory,
   addToWishlist,
@@ -46,6 +55,11 @@ import {
   updateEvent,
 } from './eventRepository';
 import type { BrowseFilters, DiscoverySort } from '../../services/discoveryShared';
+import {
+  listDemoPaymentMethods,
+  type DemoPaymentMethod,
+} from '../../services/demoPayments';
+import type { CategoryInput, SeatInput, SeatingMode } from '../seatingRepository';
 import { isForeignKeyConstraintError, isUniqueConstraintError } from './pgErrors';
 import {
   assertPostgresApiMode,
@@ -598,6 +612,227 @@ export function createPostgresApp(pool?: Pool): Express {
   );
 
   app.get(
+    '/api/events/:id/categories',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      try {
+        const categories = await listTicketCategories(activePool, eventId);
+        res.status(200).json({ categories });
+      } catch {
+        res.status(500).json({ error: 'Failed to load ticket categories' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/events/:id/seats',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      try {
+        const layout = await listEventSeats(activePool, eventId);
+        res.status(200).json(layout);
+      } catch (error) {
+        if (error instanceof Error && error.message === 'EVENT_NOT_FOUND') {
+          res.status(404).json({ error: 'Event not found' });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to load seating layout' });
+      }
+    })
+  );
+
+  app.put(
+    '/api/events/:id/seating',
+    authenticate,
+    requireAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        seatingMode?: SeatingMode;
+        categories?: CategoryInput[];
+        seats?: SeatInput[];
+        layoutConfig?: unknown;
+      };
+
+      if (body.seatingMode !== 'ga' && body.seatingMode !== 'reserved') {
+        res.status(400).json({ error: 'seatingMode must be ga or reserved' });
+        return;
+      }
+      if (!Array.isArray(body.categories) || !Array.isArray(body.seats)) {
+        res.status(400).json({ error: 'categories and seats arrays are required' });
+        return;
+      }
+
+      try {
+        const result = await upsertEventSeating(activePool, {
+          eventId,
+          seatingMode: body.seatingMode,
+          categories: body.categories,
+          seats: body.seats,
+          layoutConfig: body.layoutConfig,
+        });
+        if (!result.ok) {
+          if (result.reason === 'not_found') {
+            res.status(404).json({ error: 'Event not found' });
+            return;
+          }
+          if (result.reason === 'has_bookings') {
+            res.status(409).json({ error: 'Cannot replace seating layout after seat bookings exist' });
+            return;
+          }
+          res.status(400).json({ error: 'Invalid seating configuration' });
+          return;
+        }
+        res.status(200).json({
+          seatingMode: body.seatingMode,
+          categories: result.categories,
+          seatCount: result.seatCount,
+        });
+      } catch {
+        res.status(500).json({ error: 'Failed to save seating layout' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/events/:id/holds/release-expired',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      try {
+        const releasedCount = await releaseExpiredHolds(activePool, new Date().toISOString());
+        res.status(200).json({ releasedCount, eventId });
+      } catch {
+        res.status(500).json({ error: 'Failed to release expired holds' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/events/:id/holds',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const eventId = parsePositiveId(req.params.id);
+      if (eventId === null) {
+        res.status(400).json({ error: 'Invalid event ID' });
+        return;
+      }
+      const seatIds = (req.body ?? {}).seatIds;
+      if (
+        !Array.isArray(seatIds) ||
+        seatIds.some((id) => typeof id !== 'number' || !Number.isInteger(id))
+      ) {
+        res.status(400).json({ error: 'seatIds must be an array of integers' });
+        return;
+      }
+      try {
+        const result = await createSeatHold(activePool, {
+          userId: req.user.id,
+          eventId,
+          seatIds,
+          nowUtcIso: new Date().toISOString(),
+        });
+        if (!result.ok) {
+          if (result.reason === 'not_found') {
+            res.status(404).json({ error: 'Event not found' });
+            return;
+          }
+          if (result.reason === 'not_reserved') {
+            res.status(400).json({ error: 'Event does not use reserved seating' });
+            return;
+          }
+          if (result.reason === 'unavailable') {
+            res.status(409).json({ error: 'One or more seats are no longer available' });
+            return;
+          }
+          res.status(400).json({ error: 'Invalid seat selection' });
+          return;
+        }
+        res.status(201).json({ hold: result.hold });
+      } catch {
+        res.status(500).json({ error: 'Failed to create seat hold' });
+      }
+    })
+  );
+
+  app.delete(
+    '/api/events/holds/:holdId',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const holdId = parsePositiveId(req.params.holdId);
+      if (holdId === null) {
+        res.status(400).json({ error: 'Invalid hold ID' });
+        return;
+      }
+      try {
+        const result = await releaseHoldForUser(activePool, {
+          holdId,
+          userId: req.user.id,
+          nowUtcIso: new Date().toISOString(),
+        });
+        if (!result.ok) {
+          if (result.reason === 'not_found') {
+            res.status(404).json({ error: 'Hold not found' });
+            return;
+          }
+          if (result.reason === 'forbidden') {
+            res.status(403).json({ error: 'Not allowed to release this hold' });
+            return;
+          }
+          res.status(409).json({ error: 'Hold is not active' });
+          return;
+        }
+        res.status(200).json({ released: true });
+      } catch {
+        res.status(500).json({ error: 'Failed to release hold' });
+      }
+    })
+  );
+
+  app.get(
     '/api/events/:id',
     authenticate,
     asyncHandler(async (req: AuthenticatedRequest, res) => {
@@ -731,6 +966,12 @@ export function createPostgresApp(pool?: Pool): Express {
           }
           if (result.reason === 'past_event') {
             res.status(400).json({ error: 'Cannot book tickets for a past event' });
+            return;
+          }
+          if (result.reason === 'reserved_seating_required') {
+            res.status(409).json({
+              error: 'Reserved seating events require seat selection and checkout',
+            });
             return;
           }
           res.status(409).json({ error: 'Not enough available seats for this event' });
@@ -878,6 +1119,171 @@ export function createPostgresApp(pool?: Pool): Express {
         res.status(200).json({ booking: result.booking });
       } catch {
         res.status(500).json({ error: 'Failed to cancel booking' });
+      }
+    })
+  );
+
+  app.get(
+    '/api/checkout/demo-methods',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      res.status(200).json(listDemoPaymentMethods());
+    })
+  );
+
+  app.post(
+    '/api/checkout/preview',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        eventId?: unknown;
+        holdId?: unknown;
+        promoCode?: unknown;
+      };
+
+      if (typeof body.eventId !== 'number' || typeof body.holdId !== 'number') {
+        res.status(400).json({ error: 'eventId and holdId are required' });
+        return;
+      }
+
+      try {
+        const result = await previewCheckout(activePool, {
+          userId: req.user.id,
+          eventId: body.eventId,
+          holdId: body.holdId,
+          promoCode: typeof body.promoCode === 'string' ? body.promoCode : null,
+          nowUtcIso: new Date().toISOString(),
+        });
+
+        if (!result.ok) {
+          if (result.reason === 'forbidden') {
+            res.status(403).json({ error: 'Hold does not belong to the current user' });
+            return;
+          }
+          if (result.reason === 'invalid_promo') {
+            res.status(400).json({ error: 'Invalid or expired promo code' });
+            return;
+          }
+          if (result.reason === 'expired') {
+            res.status(409).json({ error: 'Seat hold has expired' });
+            return;
+          }
+          res.status(404).json({ error: 'Hold or event not found' });
+          return;
+        }
+
+        res.status(200).json(result.preview);
+      } catch {
+        res.status(500).json({ error: 'Failed to preview checkout' });
+      }
+    })
+  );
+
+  app.post(
+    '/api/checkout/pay',
+    authenticate,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!req.user) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        eventId?: unknown;
+        holdId?: unknown;
+        promoCode?: unknown;
+        method?: unknown;
+        demoAccountId?: unknown;
+        idempotencyKey?: unknown;
+      };
+
+      if (
+        typeof body.eventId !== 'number' ||
+        typeof body.holdId !== 'number' ||
+        typeof body.method !== 'string' ||
+        typeof body.demoAccountId !== 'string' ||
+        typeof body.idempotencyKey !== 'string'
+      ) {
+        res.status(400).json({
+          error: 'eventId, holdId, method, demoAccountId and idempotencyKey are required',
+        });
+        return;
+      }
+
+      const method = body.method as DemoPaymentMethod;
+
+      try {
+        const result = await processDemoCheckout(activePool, {
+          userId: req.user.id,
+          eventId: body.eventId,
+          holdId: body.holdId,
+          promoCode: typeof body.promoCode === 'string' ? body.promoCode : null,
+          method,
+          demoAccountId: body.demoAccountId,
+          idempotencyKey: body.idempotencyKey,
+          nowUtcIso: new Date().toISOString(),
+        });
+
+        if (!result.ok) {
+          if (result.reason === 'failed') {
+            res.status(402).json({ payment: result.payment, notice: result.notice });
+            return;
+          }
+          if (result.reason === 'cancelled') {
+            res.status(409).json({ payment: result.payment, notice: result.notice });
+            return;
+          }
+          if (result.reason === 'forbidden') {
+            res.status(403).json({
+              error: 'Hold does not belong to the current user',
+              notice: result.notice,
+            });
+            return;
+          }
+          if (result.reason === 'invalid_promo') {
+            res.status(400).json({
+              error: 'Invalid or expired promo code',
+              notice: result.notice,
+            });
+            return;
+          }
+          if (result.reason === 'invalid_account') {
+            res.status(400).json({
+              error: 'Invalid demo payment account',
+              notice: result.notice,
+            });
+            return;
+          }
+          if (result.reason === 'expired') {
+            res.status(409).json({
+              error: 'Seat hold has expired',
+              notice: result.notice,
+            });
+            return;
+          }
+          res.status(404).json({
+            error: 'Hold or event not found',
+            notice: result.notice,
+          });
+          return;
+        }
+
+        res.status(result.created ? 201 : 200).json({
+          booking: result.booking,
+          payment: result.payment,
+          notice: result.notice,
+        });
+      } catch {
+        res.status(500).json({ error: 'Failed to process demo checkout' });
       }
     })
   );
